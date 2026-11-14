@@ -1,0 +1,360 @@
+//! The HTML part of a Glimmer template.
+//!
+//! This follows the states of `simple-html-tokenizer`, which `@glimmer/syntax`
+//! uses for the text between mustaches. It only keeps what the boundary
+//! scanner needs: the current state, and the name and position of the tag
+//! being read. Character references are not decoded, because they can never
+//! produce a tag.
+
+/// A state of the HTML tokenizer. The names match `simple-html-tokenizer`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum State {
+    BeforeData,
+    Data,
+    TagOpen,
+    MarkupDeclarationOpen,
+    CommentStart,
+    CommentStartDash,
+    Comment,
+    CommentEndDash,
+    CommentEnd,
+    // The doctype states of `simple-html-tokenizer` all end at `>`, so they
+    // are read as one state.
+    Doctype,
+    TagName,
+    EndTagOpen,
+    EndTagName,
+    BeforeAttributeName,
+    AttributeName,
+    AfterAttributeName,
+    BeforeAttributeValue,
+    AttributeValueDoubleQuoted,
+    AttributeValueSingleQuoted,
+    AttributeValueUnquoted,
+    AfterAttributeValueQuoted,
+    SelfClosingStartTag,
+}
+
+impl State {
+    pub(crate) fn is_comment(self) -> bool {
+        matches!(
+            self,
+            State::CommentStart
+                | State::CommentStartDash
+                | State::Comment
+                | State::CommentEndDash
+                | State::CommentEnd
+        )
+    }
+}
+
+/// A start or end tag that has just been read.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Tag {
+    /// The offset of the `<` that starts the tag.
+    pub start: usize,
+    pub name: Vec<u8>,
+    pub is_end: bool,
+    pub self_closing: bool,
+}
+
+pub(crate) struct Tokenizer {
+    pub state: State,
+    // The name of the last start tag, which decides whether `<` starts a tag
+    // inside `<title>`, `<style>` and `<script>`. It is cleared at the end of
+    // an end tag. This is `tagNameBuffer` in `simple-html-tokenizer`.
+    tag_name_buffer: Vec<u8>,
+    // The tag being read.
+    tag: Option<Tag>,
+    /// The offset of the `<` of the HTML comment being read.
+    pub comment_start: usize,
+    /// The offset of the quote of the attribute value being read.
+    pub quote_start: usize,
+}
+
+// `simple-html-tokenizer` replaces `\r\n` and `\r` with `\n` before reading,
+// so `\r` counts as a space here.
+fn is_space(c: u8) -> bool {
+    matches!(c, b'\t' | b'\n' | b'\x0C' | b' ' | b'\r')
+}
+
+impl Tokenizer {
+    pub(crate) fn new() -> Self {
+        Self {
+            state: State::BeforeData,
+            tag_name_buffer: Vec::new(),
+            tag: None,
+            comment_start: 0,
+            quote_start: 0,
+        }
+    }
+
+    /// Reads `src` from `*pos` up to `end`, which is the end of the current
+    /// piece of text between mustaches. Returns the next tag that is read in
+    /// full, with `*pos` just after it, or `None` when `end` is reached.
+    pub(crate) fn next_tag(&mut self, src: &[u8], pos: &mut usize, end: usize) -> Option<Tag> {
+        while *pos < end {
+            let i = *pos;
+            let c = src[i];
+            // Each arm either consumes `c` by moving `*pos` on, or moves to a
+            // state that reads `c` again.
+            match self.state {
+                State::BeforeData | State::Data => {
+                    if c == b'<' && !self.is_ignored_end_tag(src, i, end) {
+                        self.state = State::TagOpen;
+                        self.tag = Some(Tag {
+                            start: i,
+                            name: Vec::new(),
+                            is_end: false,
+                            self_closing: false,
+                        });
+                        *pos += 1;
+                    } else if self.state == State::BeforeData {
+                        self.state = State::Data;
+                    } else {
+                        *pos += 1;
+                    }
+                }
+                State::TagOpen => {
+                    *pos += 1;
+                    if c == b'!' {
+                        self.state = State::MarkupDeclarationOpen;
+                    } else if c == b'/' {
+                        self.state = State::EndTagOpen;
+                    } else if !is_space(c) {
+                        self.state = State::TagName;
+                        self.tag_name_buffer.clear();
+                        self.tag_name_buffer.push(c);
+                        self.push_to_tag_name(c);
+                    }
+                }
+                State::MarkupDeclarationOpen => {
+                    *pos += 1;
+                    if c == b'-' && src.get(i + 1) == Some(&b'-') && i + 1 < end {
+                        *pos += 1;
+                        self.state = State::CommentStart;
+                        self.comment_start = self.tag.as_ref().map_or(i, |tag| tag.start);
+                    } else if src[i..end.min(i + 7)].eq_ignore_ascii_case(b"DOCTYPE") {
+                        *pos += 6;
+                        self.state = State::Doctype;
+                    }
+                }
+                State::CommentStart | State::CommentStartDash => {
+                    *pos += 1;
+                    self.state = match c {
+                        b'-' if self.state == State::CommentStart => State::CommentStartDash,
+                        b'-' => State::CommentEnd,
+                        b'>' => State::BeforeData,
+                        _ => State::Comment,
+                    };
+                }
+                State::Comment => {
+                    *pos += 1;
+                    if c == b'-' {
+                        self.state = State::CommentEndDash;
+                    }
+                }
+                State::CommentEndDash => {
+                    *pos += 1;
+                    self.state = if c == b'-' {
+                        State::CommentEnd
+                    } else {
+                        State::Comment
+                    };
+                }
+                State::CommentEnd => {
+                    *pos += 1;
+                    self.state = if c == b'>' {
+                        State::BeforeData
+                    } else {
+                        State::Comment
+                    };
+                }
+                State::Doctype => {
+                    *pos += 1;
+                    if c == b'>' {
+                        self.state = State::BeforeData;
+                    }
+                }
+                State::TagName => {
+                    *pos += 1;
+                    if is_space(c) {
+                        self.state = State::BeforeAttributeName;
+                    } else if c == b'/' {
+                        self.state = State::SelfClosingStartTag;
+                    } else if c == b'>' {
+                        return self.finish_tag();
+                    } else {
+                        self.tag_name_buffer.push(c);
+                        self.push_to_tag_name(c);
+                    }
+                }
+                State::EndTagOpen => {
+                    *pos += 1;
+                    if !is_space(c) {
+                        self.state = State::EndTagName;
+                        self.tag_name_buffer.clear();
+                        self.tag_name_buffer.push(c);
+                        if let Some(tag) = &mut self.tag {
+                            tag.is_end = true;
+                        }
+                        self.push_to_tag_name(c);
+                    }
+                }
+                State::EndTagName => {
+                    *pos += 1;
+                    if is_space(c) {
+                        self.state = State::BeforeAttributeName;
+                        self.tag_name_buffer.clear();
+                    } else if c == b'/' {
+                        self.state = State::SelfClosingStartTag;
+                        self.tag_name_buffer.clear();
+                    } else if c == b'>' {
+                        self.tag_name_buffer.clear();
+                        return self.finish_tag();
+                    } else {
+                        self.tag_name_buffer.push(c);
+                        self.push_to_tag_name(c);
+                    }
+                }
+                State::BeforeAttributeName => {
+                    if is_space(c) {
+                        *pos += 1;
+                    } else if c == b'/' {
+                        *pos += 1;
+                        self.state = State::SelfClosingStartTag;
+                    } else if c == b'>' {
+                        *pos += 1;
+                        return self.finish_tag();
+                    } else if c == b'=' {
+                        *pos += 1;
+                        self.state = State::AttributeName;
+                    } else {
+                        self.state = State::AttributeName;
+                    }
+                }
+                State::AttributeName | State::AfterAttributeName => {
+                    *pos += 1;
+                    if is_space(c) {
+                        self.state = State::AfterAttributeName;
+                    } else if c == b'/' {
+                        self.state = State::SelfClosingStartTag;
+                    } else if c == b'=' {
+                        self.state = State::BeforeAttributeValue;
+                    } else if c == b'>' {
+                        return self.finish_tag();
+                    } else {
+                        self.state = State::AttributeName;
+                    }
+                }
+                State::BeforeAttributeValue => {
+                    *pos += 1;
+                    if is_space(c) {
+                    } else if c == b'"' {
+                        self.state = State::AttributeValueDoubleQuoted;
+                        self.quote_start = i;
+                    } else if c == b'\'' {
+                        self.state = State::AttributeValueSingleQuoted;
+                        self.quote_start = i;
+                    } else if c == b'>' {
+                        return self.finish_tag();
+                    } else {
+                        self.state = State::AttributeValueUnquoted;
+                    }
+                }
+                State::AttributeValueDoubleQuoted | State::AttributeValueSingleQuoted => {
+                    *pos += 1;
+                    let quote = if self.state == State::AttributeValueDoubleQuoted {
+                        b'"'
+                    } else {
+                        b'\''
+                    };
+                    if c == quote {
+                        self.state = State::AfterAttributeValueQuoted;
+                    }
+                }
+                State::AttributeValueUnquoted => {
+                    *pos += 1;
+                    if is_space(c) {
+                        self.state = State::BeforeAttributeName;
+                    } else if c == b'/' {
+                        self.state = State::SelfClosingStartTag;
+                    } else if c == b'>' {
+                        return self.finish_tag();
+                    }
+                }
+                State::AfterAttributeValueQuoted => {
+                    if is_space(c) {
+                        *pos += 1;
+                        self.state = State::BeforeAttributeName;
+                    } else if c == b'/' {
+                        *pos += 1;
+                        self.state = State::SelfClosingStartTag;
+                    } else if c == b'>' {
+                        *pos += 1;
+                        return self.finish_tag();
+                    } else {
+                        self.state = State::BeforeAttributeName;
+                    }
+                }
+                State::SelfClosingStartTag => {
+                    if c == b'>' {
+                        *pos += 1;
+                        if let Some(tag) = &mut self.tag {
+                            tag.self_closing = true;
+                        }
+                        return self.finish_tag();
+                    } else {
+                        self.state = State::BeforeAttributeName;
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Called at the end of each piece of text between mustaches, as
+    /// `@glimmer/syntax` calls `flushData`.
+    pub(crate) fn end_of_text(&mut self) {
+        if self.state == State::Data {
+            self.state = State::BeforeData;
+        }
+    }
+
+    /// Called for a mustache such as `{{x}}`, but not for blocks or
+    /// comments. A mustache inside a tag changes the state the same way it
+    /// does in `@glimmer/syntax`.
+    pub(crate) fn mustache(&mut self) {
+        self.state = match self.state {
+            State::AttributeName | State::AfterAttributeName | State::AfterAttributeValueQuoted => {
+                State::BeforeAttributeName
+            }
+            State::BeforeAttributeValue => State::AttributeValueUnquoted,
+            state => state,
+        };
+    }
+
+    fn push_to_tag_name(&mut self, c: u8) {
+        if let Some(tag) = &mut self.tag {
+            tag.name.push(c);
+        }
+    }
+
+    fn finish_tag(&mut self) -> Option<Tag> {
+        self.state = State::BeforeData;
+        self.tag.take()
+    }
+
+    // Inside `<title>`, `<style>` and `<script>`, `<` only starts a tag when
+    // it starts the matching end tag. Like `simple-html-tokenizer`, this only
+    // looks within the current piece of text.
+    fn is_ignored_end_tag(&self, src: &[u8], i: usize, end: usize) -> bool {
+        let rest = &src[i..end];
+        match self.tag_name_buffer.as_slice() {
+            b"title" => !rest.starts_with(b"</title>"),
+            b"style" => !rest.starts_with(b"</style>"),
+            b"script" => !rest.starts_with(b"</script>"),
+            _ => false,
+        }
+    }
+}

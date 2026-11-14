@@ -4,18 +4,77 @@ Glimmer, in Rust.
 
 This is an experiment. It is not published, and its API will change.
 
-## What it does today
+## Boundary scanner
 
-Nothing yet. This repository contains only the project setup.
+`scan_content` finds where the content of a content tag such as `<template>`
+ends. It takes the source that follows the opening tag, and the tag's name. It
+returns the length in bytes of the content, which is the offset of the `<` of
+the matching closing tag.
+
+```rust
+let src = "{{!-- </template> --}}<p>hi</p></template> rest";
+assert_eq!(glimmerust::scan_content(src, "template"), Ok(31));
+```
+
+It reads the content the way `@glimmer/syntax` reads a template, so a closing
+tag in any of these places does not end the content:
+
+- a mustache's strings and escaped names, such as `{{t "</template>"}}`
+- a comment, such as `{{!-- </template> --}}` or `{{! </template> }}`
+- an HTML comment, such as `<!-- </template> -->`
+- a quoted attribute value, such as `title="</template>"`
+- a `<style>`, `<script>` or `<title>` element
+- a nested element with the same name, such as `<template id="row">`
+
+A self-closing element such as `<template />` is not counted as nested. Tag
+names are case-sensitive, so `<Template>` is a component, not a nested
+`<template>`.
+
+When the end cannot be found, it returns a `ScanError` that says which part
+was left open and where it starts.
+
+### How it works
+
+`@glimmer/syntax` runs the Handlebars lexer from `@handlebars/parser` first,
+and then reads the text between mustaches with `simple-html-tokenizer`. Both
+`@glimmer/syntax` and `@handlebars/parser` now live in the
+[Ember monorepo](https://github.com/emberjs/ember.js), whose copy of the
+Handlebars lexer and grammar is the same as the upstream
+`handlebars-lang/handlebars-parser`. The scanner does the same in one pass:
+
+- `src/scan.rs` follows the Handlebars lexer. Every `{{` starts a mustache, a
+  comment or a raw block, which is read in full, unless a backslash escapes
+  it.
+- `src/html.rs` follows the states of `simple-html-tokenizer` for the text in
+  between. A mustache inside a tag changes the HTML state the way it does in
+  `@glimmer/syntax`.
+
+Existing Rust HTML tokenizers such as `html5ever` and `html5gum` follow the
+HTML standard instead. They lowercase tag names, which loses the difference
+between `<Template>` and `<template>`, and they read some comments and
+elements differently from `simple-html-tokenizer`.
+
+### Known differences from `@glimmer/syntax`
+
+These only change how whitespace and text are read. They cannot move the end
+of the content in a template that `@glimmer/syntax` accepts.
+
+- Whitespace control with `~`, and the removal of whitespace around blocks
+  that stand on their own line, are not applied.
+- Character references such as `&lt;` are not decoded.
+- The doctype states are read as one state that ends at `>`.
+
+The scanner follows `simple-html-tokenizer` 1.0.0, which `ember-source` uses
+from 7.5. Up to 7.4, `ember-source` uses 0.5.11. The only difference is a
+`<` or `</` followed by something other than a letter, `@` or `:`, such as
+`1 < 2` in text. Both versions then read what follows as part of a tag that
+is never closed, so the difference should only affect templates that
+`@glimmer/syntax` rejects. This is not checked yet. The planned tests against
+`@glimmer/syntax` will check it.
 
 ## Planned
 
-- A boundary scanner. Given the source that follows an opening `<template>`
-  tag, it finds where the template's content ends. It understands Glimmer
-  comments, mustaches and their strings, HTML attributes and nested
-  `<template>` elements, so a `</template>` inside any of those does not end
-  the content. [content-tag](https://github.com/embroider-build/content-tag)
-  could use it instead of searching for the closing tag.
 - Bindings for JavaScript, built with wasm-pack, so the scanner can be used
   from Node and the browser.
+- Tests that compare the scanner with `@glimmer/syntax` on many templates.
 - Later, a full Glimmer parser that grows out of the scanner.
