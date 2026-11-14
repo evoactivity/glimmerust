@@ -42,7 +42,7 @@ pub fn find_end(source: &JsString, open_tag: &JsValue) -> Result<f64, JsValue> {
     match scan_content(&source[start..], &name) {
         Ok(length) => Ok(byte_to_utf16(&source, start + length) as f64),
         Err(err) => {
-            let error = js_error(&err.to_string());
+            let error = js_error(&err.message(&name));
             let offset = byte_to_utf16(&source, start + err.offset) as f64;
             Reflect::set(&error, &"offset".into(), &offset.into())?;
             Err(error)

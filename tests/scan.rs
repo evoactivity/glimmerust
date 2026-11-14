@@ -349,3 +349,19 @@ mod errors {
         );
     }
 }
+
+mod messages {
+    use super::*;
+
+    #[test]
+    fn message_names_the_tag_and_has_no_position() {
+        assert_eq!(
+            scan_error("a").message("template"),
+            "The closing `</template>` tag is missing"
+        );
+        assert_eq!(
+            scan_error("a<!-- x").message("template"),
+            "This HTML comment is not closed"
+        );
+    }
+}

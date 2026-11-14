@@ -40,16 +40,27 @@ pub struct ScanError {
     pub offset: usize,
 }
 
+impl ScanError {
+    /// Describes the error without its position. `tag` is the content tag's
+    /// name, which a missing closing tag names.
+    pub fn message(&self, tag: &str) -> String {
+        match self.kind {
+            ScanErrorKind::MissingClosingTag => format!("The closing `</{tag}>` tag is missing"),
+            ScanErrorKind::UnclosedNestedTag => "This nested tag is not closed".into(),
+            ScanErrorKind::UnclosedMustache => "This mustache is not closed".into(),
+            ScanErrorKind::UnclosedMustacheComment => "This comment is not closed".into(),
+            ScanErrorKind::UnclosedRawBlock => "This raw block is not closed".into(),
+            ScanErrorKind::UnclosedHtmlComment => "This HTML comment is not closed".into(),
+            ScanErrorKind::UnclosedAttributeValue => "This attribute value is not closed".into(),
+        }
+    }
+}
+
 impl fmt::Display for ScanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = match self.kind {
-            ScanErrorKind::MissingClosingTag => "The closing tag is missing",
-            ScanErrorKind::UnclosedNestedTag => "This nested tag is not closed",
-            ScanErrorKind::UnclosedMustache => "This mustache is not closed",
-            ScanErrorKind::UnclosedMustacheComment => "This comment is not closed",
-            ScanErrorKind::UnclosedRawBlock => "This raw block is not closed",
-            ScanErrorKind::UnclosedHtmlComment => "This HTML comment is not closed",
-            ScanErrorKind::UnclosedAttributeValue => "This attribute value is not closed",
+            ScanErrorKind::MissingClosingTag => "The closing tag is missing".into(),
+            _ => self.message(""),
         };
         write!(f, "{message} (at byte {})", self.offset)
     }
