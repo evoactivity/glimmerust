@@ -70,6 +70,8 @@ pub(crate) struct Tokenizer {
     pub comment_start: usize,
     /// The offset of the quote of the attribute value being read.
     pub quote_start: usize,
+    /// Read a template that is being typed. See [Tokenizer::recovering].
+    recover: Option<Vec<u8>>,
 }
 
 // `simple-html-tokenizer` replaces `\r\n` and `\r` with `\n` before reading,
@@ -86,7 +88,74 @@ impl Tokenizer {
             tag: None,
             comment_start: 0,
             quote_start: 0,
+            recover: None,
         }
+    }
+
+    /// Reads a template that is being typed, which can have a tag or an
+    /// attribute value left open. `closing` is the content tag's closing tag
+    /// without its `>`, such as `</template`.
+    ///
+    /// - A `<` inside an opening or closing tag, outside quotes, ends that tag
+    ///   without reading it. `@glimmer/syntax` rejects a `<` there, so this
+    ///   changes nothing for a template it accepts.
+    /// - In a quoted attribute value, a new line followed by `closing` ends
+    ///   the tag without reading it.
+    pub(crate) fn recovering(closing: Vec<u8>) -> Self {
+        Self {
+            recover: Some(closing),
+            ..Self::new()
+        }
+    }
+
+    fn in_tag(&self) -> bool {
+        matches!(
+            self.state,
+            State::TagName
+                | State::EndTagName
+                | State::BeforeAttributeName
+                | State::AttributeName
+                | State::AfterAttributeName
+                | State::BeforeAttributeValue
+                | State::AttributeValueUnquoted
+                | State::AfterAttributeValueQuoted
+                | State::SelfClosingStartTag
+        )
+    }
+
+    // Drops the tag being read, which was left open, and reads on from the
+    // next character as text.
+    fn abandon_tag(&mut self) {
+        self.state = State::BeforeData;
+        self.tag = None;
+        self.tag_name_buffer.clear();
+    }
+
+    // When recovering, whether the text at `i` ends the tag being read.
+    // Returns where to carry on reading.
+    fn recovery_point(&self, src: &[u8], i: usize, end: usize) -> Option<usize> {
+        let closing = self.recover.as_ref()?;
+        let c = src[i];
+        if c == b'<' && self.in_tag() {
+            return Some(i);
+        }
+        if c == b'\n'
+            && matches!(
+                self.state,
+                State::AttributeValueDoubleQuoted | State::AttributeValueSingleQuoted
+            )
+        {
+            let next = i
+                + 1
+                + src[i + 1..end]
+                    .iter()
+                    .take_while(|&&c| c == b' ' || c == b'\t')
+                    .count();
+            if src[next..end].starts_with(closing) {
+                return Some(next);
+            }
+        }
+        None
     }
 
     /// Reads `src` from `*pos` up to `end`, which is the end of the current
@@ -96,6 +165,11 @@ impl Tokenizer {
         while *pos < end {
             let i = *pos;
             let c = src[i];
+            if let Some(next) = self.recovery_point(src, i, end) {
+                self.abandon_tag();
+                *pos = next;
+                continue;
+            }
             // Each arm either consumes `c` by moving `*pos` on, or moves to a
             // state that reads `c` again.
             match self.state {

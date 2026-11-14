@@ -365,3 +365,57 @@ mod messages {
         );
     }
 }
+
+// A template that is being typed can have a tag, an attribute value or a
+// mustache left open. When the strict scan cannot find the end, the scanner
+// tries again with rules for those cases.
+mod recovery {
+    use super::*;
+
+    #[test]
+    fn unclosed_component_tag() {
+        assert_content("<p>after</p>\n  <Demo @foo=\"</template\" @na\n");
+    }
+
+    #[test]
+    fn unclosed_tag_with_a_bare_at() {
+        assert_content("<Demo @\n  ");
+    }
+
+    #[test]
+    fn unclosed_tag_straight_before_the_closing_tag() {
+        assert_content("<Demo @na");
+    }
+
+    #[test]
+    fn unclosed_attribute_value() {
+        assert_content("<Demo @name=\"on\n");
+        assert_content("<Demo @name='\n  ");
+    }
+
+    #[test]
+    fn unclosed_mustache() {
+        assert_content("{{this.na\n");
+        assert_content("<p>{{this.na");
+    }
+
+    #[test]
+    fn unclosed_nested_template_tag_is_not_counted() {
+        assert_content("<template id=\"row\"\n");
+    }
+
+    #[test]
+    fn a_valid_template_is_read_strictly() {
+        // A new line and `</template>` inside a quoted attribute value is
+        // valid, so the content runs on to the real closing tag.
+        assert_content("<div title=\"a\n</template>\"></div>");
+    }
+
+    #[test]
+    fn keeps_the_strict_error_when_recovery_also_fails() {
+        assert_eq!(
+            scan_error("a{{!-- </template>").kind,
+            ScanErrorKind::UnclosedMustacheComment
+        );
+    }
+}

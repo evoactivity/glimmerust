@@ -80,13 +80,32 @@ impl std::error::Error for ScanError {}
 /// assert_eq!(glimmerust::scan_content(src, "template"), Ok(31));
 /// ```
 pub fn scan_content(src: &str, tag: &str) -> Result<usize, ScanError> {
-    Scanner {
+    let strict = Scanner {
         src: src.as_bytes(),
         tag: tag.as_bytes(),
         html: Tokenizer::new(),
         nested: Vec::new(),
+        recover: false,
+    }
+    .run();
+    let Err(error) = strict else {
+        return strict;
+    };
+    // The template may be being typed, with a tag, an attribute value or a
+    // mustache left open. Scanning again with the rules for that finds the
+    // end in the common cases. Those rules only apply to text that
+    // `@glimmer/syntax` would reject, so they never change the end of a
+    // template it accepts.
+    let closing = format!("</{tag}").into_bytes();
+    Scanner {
+        src: src.as_bytes(),
+        tag: tag.as_bytes(),
+        html: Tokenizer::recovering(closing),
+        nested: Vec::new(),
+        recover: true,
     }
     .run()
+    .map_err(|_| error)
 }
 
 struct Scanner<'a> {
@@ -96,6 +115,9 @@ struct Scanner<'a> {
     // The offsets of the nested start tags with the content tag's name that
     // are still open.
     nested: Vec<usize>,
+    // Read a template that is being typed. A `<` outside a string ends a
+    // mustache that was left open.
+    recover: bool,
 }
 
 // What kind of mustache was read, which decides whether it changes the HTML
@@ -240,6 +262,7 @@ impl Scanner<'_> {
                 b'}' if rest.starts_with(b"}}}") => return Ok((i + 3, false)),
                 b'}' if rest.starts_with(b"}}") => return Ok((i + 2, false)),
                 b'~' if rest.starts_with(b"~}}") => return Ok((i + 3, false)),
+                b'<' if self.recover => return Ok((i, false)),
                 _ => i += 1,
             }
         }

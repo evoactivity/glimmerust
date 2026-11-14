@@ -41,6 +41,12 @@ describe("findEnd", function () {
     expect(contentOf(template)).to.equal(template);
   });
 
+  it("finds the end of a template while a component tag is being typed", function () {
+    const template =
+      '\n  <table><template id="row"><tr></tr></template></table>\n  {{!-- </template> --}}\n  <Demo @foo="</template" @na\n';
+    expect(contentOf(template)).to.equal(template);
+  });
+
   it("uses UTF-16 indexes", function () {
     const source = "let ü = '💩';\nlet x = <template>💩</template>";
     const contentStart = source.indexOf("<template>") + "<template>".length;

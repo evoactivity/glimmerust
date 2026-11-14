@@ -33,6 +33,23 @@ names are case-sensitive, so `<Template>` is a component, not a nested
 When the end cannot be found, it returns a `ScanError` that says which part
 was left open and where it starts.
 
+### Templates that are being typed
+
+An editor sees templates while they are being typed, with a tag, an attribute
+value or a mustache left open, such as `<Demo @foo="x" @na`. Read strictly,
+the `</template>` that follows is then part of that tag. When the strict scan
+cannot find the end, the scanner tries again with three more rules:
+
+- A `<` inside a tag, outside quotes, ends the tag.
+- In a quoted attribute value, a new line followed by the closing tag ends the
+  tag.
+- A `<` inside a mustache, outside a string, ends the mustache.
+
+`@glimmer/syntax` rejects a `<` in those places, and the second rule only
+applies when the strict scan has failed, so these rules never change the end
+of a template that the strict scan can read. When the second scan also fails,
+the error from the strict scan is returned.
+
 ### From JavaScript
 
 The package exports `findEnd(source, openTag)`, built with wasm-pack. It
