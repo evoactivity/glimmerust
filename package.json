@@ -1,0 +1,45 @@
+{
+  "name": "glimmerust",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Glimmer template scanning and parsing, in Rust",
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/evoactivity/glimmerust.git"
+  },
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "browser": {
+        "types": "./index.d.ts",
+        "default": "./pkg/standalone.js"
+      },
+      "default": {
+        "types": "./index.d.cts",
+        "default": "./pkg/node.cjs"
+      }
+    }
+  },
+  "files": [
+    "pkg/*",
+    "pkg/node/*",
+    "pkg/standalone/*",
+    "index.d.ts",
+    "index.d.cts"
+  ],
+  "scripts": {
+    "build": "./build.sh",
+    "format": "prettier . --write",
+    "lint": "prettier . --check && publint",
+    "test": "mocha 'test/node/*.test.js'"
+  },
+  "packageManager": "pnpm@10.32.1",
+  "devDependencies": {
+    "@glimmer/syntax": "0.97.0",
+    "chai": "^4.5.0",
+    "mocha": "^10.8.2",
+    "prettier": "^3.10.1",
+    "publint": "^0.2.12"
+  }
+}

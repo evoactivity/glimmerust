@@ -33,6 +33,27 @@ names are case-sensitive, so `<Template>` is a component, not a nested
 When the end cannot be found, it returns a `ScanError` that says which part
 was left open and where it starts.
 
+### From JavaScript
+
+The package exports `findEnd(source, openTag)`, built with wasm-pack. It
+matches content-tag's `parser.findEnd` option, so it can be passed to it
+directly:
+
+```js
+import { Preprocessor } from "content-tag";
+import { findEnd } from "glimmerust";
+
+const p = new Preprocessor({ parser: { tags: ["template"], findEnd } });
+```
+
+`openTag` is `{ name, contentStart }`. It returns the index of the `<` of the
+closing tag. Indexes are UTF-16 code units, as in any JavaScript string. When
+the end cannot be found, it throws an `Error` with an `offset`, the index where
+the part that was left open starts.
+
+Build it with `pnpm build`, which runs wasm-pack for Node and the browser, and
+test it with `pnpm test`.
+
 ### How it works
 
 `@glimmer/syntax` runs the Handlebars lexer from `@handlebars/parser` first,
@@ -67,14 +88,21 @@ of the content in a template that `@glimmer/syntax` accepts.
 The scanner follows `simple-html-tokenizer` 1.0.0, which `ember-source` uses
 from 7.5. Up to 7.4, `ember-source` uses 0.5.11. The only difference is a
 `<` or `</` followed by something other than a letter, `@` or `:`, such as
-`1 < 2` in text. Both versions then read what follows as part of a tag that
-is never closed, so the difference should only affect templates that
-`@glimmer/syntax` rejects. This is not checked yet. The planned tests against
-`@glimmer/syntax` will check it.
+`1 < 2` in text. Both versions read what follows as the start of a tag, in
+slightly different ways. `@glimmer/syntax` does not reject this: it silently
+drops a tag that is still open at the end of the text. So for text like this
+the two versions could find different ends. The comparison test does not
+cover it, because its fragments do not contain a bare `<`.
+
+## Tests
+
+- `cargo test` runs the Rust tests for each construct the scanner reads.
+- `pnpm test` runs the JavaScript tests, and a test that compares `findEnd`
+  with `@glimmer/syntax`. It builds 4000 templates from fragments, many of
+  which hide a `</template>`. For each one that `@glimmer/syntax` accepts as a
+  whole template, the first `</template>` before which the content is a whole
+  template must be where `findEnd` says the content ends.
 
 ## Planned
 
-- Bindings for JavaScript, built with wasm-pack, so the scanner can be used
-  from Node and the browser.
-- Tests that compare the scanner with `@glimmer/syntax` on many templates.
-- Later, a full Glimmer parser that grows out of the scanner.
+- A full Glimmer parser that grows out of the scanner.

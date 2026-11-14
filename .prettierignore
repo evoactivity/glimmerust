@@ -1,0 +1,6 @@
+src/
+target/
+pkg/node/
+pkg/standalone/
+*.md
+pnpm-lock.yaml
