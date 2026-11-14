@@ -50,6 +50,34 @@ applies when the strict scan has failed, so these rules never change the end
 of a template that the strict scan can read. When the second scan also fails,
 the error from the strict scan is returned.
 
+### Repairing templates that are being typed
+
+`find_repairs` takes a whole template and returns the text that closes each
+part left open, and where to insert it. An editor can parse the repaired
+template to offer completions in a tag that is still being typed, anywhere in
+the template.
+
+```rust
+use glimmerust::{find_repairs, Repair};
+
+assert_eq!(
+    find_repairs("<Demo @na\n<p>more</p>"),
+    [Repair { offset: 10, text: "/>" }]
+);
+```
+
+It uses the same three rules as the recovery scan to find where a part ends,
+and then closes it:
+
+- A tag gets `/>`, or `>` for an end tag. An unclosed attribute value is
+  closed with its quote first.
+- A mustache gets `}}`, or `}}}` for a triple mustache. An unclosed string in
+  a mustache is closed with its quote at the end of its line.
+- A comment gets `--}}`, `}}` or `-->`.
+
+A part that is still open at the end of the template is closed there. A
+complete template gives no repairs.
+
 ### From JavaScript
 
 The package exports `findEnd(source, openTag)`, built with wasm-pack. It
@@ -67,6 +95,9 @@ const p = new Preprocessor({ parser: { tags: ["template"], findEnd } });
 closing tag. Indexes are UTF-16 code units, as in any JavaScript string. When
 the end cannot be found, it throws an `Error` with an `offset`, the index where
 the part that was left open starts.
+
+It also exports `findRepairs(template)`, which returns `find_repairs` as an
+array of `{ offset, text }`, with offsets in UTF-16 code units.
 
 Build it with `pnpm build`, which runs wasm-pack for Node and the browser, and
 test it with `pnpm test`.

@@ -21,3 +21,21 @@ interface OpenTag {
  * where the part that was left open starts.
  */
 export function findEnd(source: string, openTag: OpenTag): number;
+
+interface Repair {
+  /** The index in the template where `text` is inserted. */
+  offset: number;
+  /** The text that closes the part left open, such as `"/>"` or `"}}"`. */
+  text: string;
+}
+
+/**
+ * Finds the text that would close the parts of a template that are still
+ * being typed, such as `<Demo @na` or `{{this.na`.
+ *
+ * Inserting each `text` at its `offset` closes every unclosed tag, attribute
+ * value, mustache and comment. The repairs are sorted by `offset`, and a
+ * complete template gives none. Offsets are UTF-16 code units, as in any
+ * JavaScript string.
+ */
+export function findRepairs(template: string): Repair[];

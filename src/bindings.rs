@@ -1,9 +1,9 @@
 //! JavaScript bindings, built with wasm-pack.
 
-use js_sys::{JsString, Reflect};
+use js_sys::{Array, JsString, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
-use crate::scan_content;
+use crate::{find_repairs, scan_content};
 
 #[wasm_bindgen]
 extern "C" {
@@ -48,6 +48,27 @@ pub fn find_end(source: &JsString, open_tag: &JsValue) -> Result<f64, JsValue> {
             Err(error)
         }
     }
+}
+
+/// Finds the text that would close the parts of a template that are still
+/// being typed, such as `<Demo @na` or `{{this.na`.
+///
+/// Returns an array of `{ offset, text }`, sorted by `offset`. Inserting each
+/// `text` at its `offset` in `template` closes every unclosed tag, attribute
+/// value, mustache and comment. A template that is already complete gives an
+/// empty array. Offsets are UTF-16 code units, as in any JavaScript string.
+#[wasm_bindgen(js_name = findRepairs)]
+pub fn find_repairs_js(template: &JsString) -> Result<Array, JsValue> {
+    let template = String::from(template);
+    let result = Array::new();
+    for repair in find_repairs(&template) {
+        let item = Object::new();
+        let offset = byte_to_utf16(&template, repair.offset) as f64;
+        Reflect::set(&item, &"offset".into(), &offset.into())?;
+        Reflect::set(&item, &"text".into(), &repair.text.into())?;
+        result.push(&item);
+    }
+    Ok(result)
 }
 
 fn byte_to_utf16(source: &str, byte: usize) -> usize {

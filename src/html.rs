@@ -6,6 +6,8 @@
 //! being read. Character references are not decoded, because they can never
 //! produce a tag.
 
+use crate::scan::Repair;
+
 /// A state of the HTML tokenizer. The names match `simple-html-tokenizer`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum State {
@@ -72,6 +74,9 @@ pub(crate) struct Tokenizer {
     pub quote_start: usize,
     /// Read a template that is being typed. See [Tokenizer::recovering].
     recover: Option<Vec<u8>>,
+    /// When collecting repairs, the text that would close each tag that was
+    /// left open, and where. See [Tokenizer::repairing].
+    pub repairs: Option<Vec<Repair>>,
 }
 
 // `simple-html-tokenizer` replaces `\r\n` and `\r` with `\n` before reading,
@@ -89,7 +94,52 @@ impl Tokenizer {
             comment_start: 0,
             quote_start: 0,
             recover: None,
+            repairs: None,
         }
+    }
+
+    /// Like [Tokenizer::recovering], but a quoted attribute value is ended by
+    /// a new line followed by any tag, and the text that would close each tag
+    /// that was left open is recorded in `repairs`.
+    pub(crate) fn repairing() -> Self {
+        Self {
+            recover: Some(b"<".to_vec()),
+            repairs: Some(Vec::new()),
+            ..Self::new()
+        }
+    }
+
+    /// The text that would close the tag or comment being read, if any. A
+    /// start tag is closed as self-closing, so it needs no end tag.
+    pub(crate) fn closing_text(&self) -> Option<&'static str> {
+        let end_tag = self.tag.as_ref().is_some_and(|tag| tag.is_end);
+        Some(match self.state {
+            State::AttributeValueDoubleQuoted if end_tag => "\">",
+            State::AttributeValueDoubleQuoted => "\"/>",
+            State::AttributeValueSingleQuoted if end_tag => "'>",
+            State::AttributeValueSingleQuoted => "'/>",
+            State::BeforeAttributeValue if end_tag => "\"\">",
+            State::BeforeAttributeValue => "\"\"/>",
+            State::EndTagName | State::SelfClosingStartTag => ">",
+            State::TagName
+            | State::BeforeAttributeName
+            | State::AttributeName
+            | State::AfterAttributeName
+            | State::AttributeValueUnquoted
+            | State::AfterAttributeValueQuoted
+                if end_tag =>
+            {
+                ">"
+            }
+            State::TagName
+            | State::BeforeAttributeName
+            | State::AttributeName
+            | State::AfterAttributeName
+            | State::AttributeValueUnquoted
+            | State::AfterAttributeValueQuoted => "/>",
+            state if state.is_comment() => "-->",
+            _ => return None,
+        })
     }
 
     /// Reads a template that is being typed, which can have a tag or an
@@ -166,6 +216,11 @@ impl Tokenizer {
             let i = *pos;
             let c = src[i];
             if let Some(next) = self.recovery_point(src, i, end) {
+                if let Some(text) = self.closing_text() {
+                    if let Some(repairs) = &mut self.repairs {
+                        repairs.push(Repair { offset: i, text });
+                    }
+                }
                 self.abandon_tag();
                 *pos = next;
                 continue;

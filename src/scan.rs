@@ -68,6 +68,78 @@ impl fmt::Display for ScanError {
 
 impl std::error::Error for ScanError {}
 
+/// Text to insert into a template, to close something that was left open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Repair {
+    /// The byte offset to insert `text` at.
+    pub offset: usize,
+    pub text: &'static str,
+}
+
+/// Finds what a template that is being typed left open, and the text that
+/// would close each part. Inserting every repair, in order, makes the template
+/// readable as far as these repairs go. A template with nothing left open
+/// needs none.
+///
+/// It closes a tag where a `<` interrupts it, or where a quoted attribute
+/// value is interrupted by a new line and a tag. It closes a mustache where a
+/// `<` interrupts it, and a string in a mustache at the end of its line. It
+/// closes whatever is still open at the end of the template. A start tag is
+/// closed as self-closing, such as `<Demo @na` with `/>`, so it needs no end
+/// tag.
+///
+/// ```
+/// let repairs = glimmerust::find_repairs("<Demo @na\n<p>more</p>");
+/// assert_eq!(repairs, [glimmerust::Repair { offset: 10, text: "/>" }]);
+/// ```
+pub fn find_repairs(template: &str) -> Vec<Repair> {
+    let mut scanner = Scanner {
+        src: template.as_bytes(),
+        // No end tag has an empty name, so the scan reads the whole template.
+        tag: b"",
+        html: Tokenizer::repairing(),
+        nested: Vec::new(),
+        recover: true,
+        repairs: Some(Vec::new()),
+    };
+    let result = scanner.run();
+    let end = template.trim_end().len();
+    let mut repairs = scanner.repairs.take().unwrap_or_default();
+    if let Err(error) = result {
+        let open = &template.as_bytes()[error.offset..];
+        let text = match error.kind {
+            ScanErrorKind::UnclosedMustache => Some(mustache_closing(open)),
+            ScanErrorKind::UnclosedMustacheComment
+                if open.starts_with(b"{{!--") || open.starts_with(b"{{~!--") =>
+            {
+                Some("--}}")
+            }
+            ScanErrorKind::UnclosedMustacheComment => Some("}}"),
+            _ => None,
+        };
+        if let Some(text) = text {
+            repairs.push(Repair { offset: end, text });
+        }
+    }
+    if let Some(text) = scanner.html.closing_text() {
+        repairs.push(Repair { offset: end, text });
+    }
+    // The tokenizer's repairs come after the scanner's at the same offset: a
+    // mustache inside a tag closes before the tag does.
+    repairs.extend(scanner.html.repairs.take().unwrap_or_default());
+    repairs.sort_by_key(|repair| repair.offset);
+    repairs
+}
+
+// The text that closes the mustache that `open` starts.
+fn mustache_closing(open: &[u8]) -> &'static str {
+    if open.starts_with(b"{{{") {
+        "}}}"
+    } else {
+        "}}"
+    }
+}
+
 /// Finds where the content of a content tag ends.
 ///
 /// `src` is the source that follows the opening tag, such as everything after
@@ -86,6 +158,7 @@ pub fn scan_content(src: &str, tag: &str) -> Result<usize, ScanError> {
         html: Tokenizer::new(),
         nested: Vec::new(),
         recover: false,
+        repairs: None,
     }
     .run();
     let Err(error) = strict else {
@@ -103,6 +176,7 @@ pub fn scan_content(src: &str, tag: &str) -> Result<usize, ScanError> {
         html: Tokenizer::recovering(closing),
         nested: Vec::new(),
         recover: true,
+        repairs: None,
     }
     .run()
     .map_err(|_| error)
@@ -118,6 +192,9 @@ struct Scanner<'a> {
     // Read a template that is being typed. A `<` outside a string ends a
     // mustache that was left open.
     recover: bool,
+    // When collecting repairs, the text that would close each mustache that
+    // was left open, and where. See [find_repairs].
+    repairs: Option<Vec<Repair>>,
 }
 
 // What kind of mustache was read, which decides whether it changes the HTML
@@ -139,7 +216,7 @@ enum Next {
 }
 
 impl Scanner<'_> {
-    fn run(mut self) -> Result<usize, ScanError> {
+    fn run(&mut self) -> Result<usize, ScanError> {
         let src = self.src;
         let mut pos = 0;
         // Where the current piece of Handlebars content started. Backslashes
@@ -250,23 +327,56 @@ impl Scanner<'_> {
 
     // Finds the end of a mustache whose tokens start at `i`. Returns the
     // offset just after it, and whether it ended with `}}}}`.
-    fn mustache_end(&self, open: usize, mut i: usize) -> Result<(usize, bool), ScanError> {
+    fn mustache_end(&mut self, open: usize, mut i: usize) -> Result<(usize, bool), ScanError> {
         let src = self.src;
         while i < src.len() {
             let rest = &src[i..];
             match src[i] {
-                b'"' | b'\'' => i = quoted_end(src, i, src[i], src[i]).ok_or(unclosed(open))?,
-                b'[' => i = quoted_end(src, i, b'[', b']').ok_or(unclosed(open))?,
+                b'"' | b'\'' | b'[' => {
+                    let close = if src[i] == b'[' { b']' } else { src[i] };
+                    i = match quoted_end(src, i, src[i], close) {
+                        Some(end) => end,
+                        None => self.repair_quote(i, close).ok_or(unclosed(open))?,
+                    };
+                }
                 b'}' if rest.starts_with(b"}}}}") => return Ok((i + 4, true)),
                 b'}' if rest.starts_with(b"}~}}") => return Ok((i + 4, false)),
                 b'}' if rest.starts_with(b"}}}") => return Ok((i + 3, false)),
                 b'}' if rest.starts_with(b"}}") => return Ok((i + 2, false)),
                 b'~' if rest.starts_with(b"~}}") => return Ok((i + 3, false)),
-                b'<' if self.recover => return Ok((i, false)),
+                b'<' if self.recover => {
+                    if let Some(repairs) = &mut self.repairs {
+                        let text = mustache_closing(&src[open..]);
+                        repairs.push(Repair { offset: i, text });
+                    }
+                    return Ok((i, false));
+                }
                 _ => i += 1,
             }
         }
         Err(unclosed(open))
+    }
+
+    // When collecting repairs, closes a string in a mustache that was left
+    // open at the end of its line, and returns where to carry on. Otherwise
+    // returns `None`.
+    fn repair_quote(&mut self, quote: usize, close: u8) -> Option<usize> {
+        let repairs = self.repairs.as_mut()?;
+        let src = self.src;
+        let line_end = src[quote..]
+            .iter()
+            .position(|&c| c == b'\n' || c == b'<')
+            .map_or(src.len(), |i| quote + i);
+        let text = match close {
+            b'"' => "\"",
+            b'\'' => "'",
+            _ => "]",
+        };
+        repairs.push(Repair {
+            offset: line_end,
+            text,
+        });
+        Some(line_end)
     }
 
     // Reads `{{{{name}}}} ... {{{{/name}}}}`.
