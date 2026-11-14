@@ -1,0 +1,17 @@
+[package]
+name = "glimmerust"
+description = "Glimmer template scanning and parsing, in Rust"
+repository = "https://github.com/evoactivity/glimmerust"
+license = "MIT"
+version = "0.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+lto = true
+opt-level = 'z'
+codegen-units = 1
+
+[dependencies]
