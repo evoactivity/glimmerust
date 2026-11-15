@@ -51,7 +51,10 @@ cannot find the end, the scanner tries again with four more rules:
 `@glimmer/syntax` rejects a `<` in those places, and the second rule only
 applies when the strict scan has failed, so these rules never change the end
 of a template that the strict scan can read. When the second scan also fails,
-the error from the strict scan is returned.
+the error from the strict scan is returned, unless the second scan read to the
+end without finding the closing tag. Then the closing tag is what is missing,
+and the strict scan only failed on the code that follows the template, so the
+missing closing tag is reported.
 
 ### Repairing templates that are being typed
 
@@ -115,10 +118,13 @@ import { findEnd } from "glimmerust";
 const p = new Preprocessor({ parser: { tags: ["template"], findEnd } });
 ```
 
-`openTag` is `{ name, contentStart }`. It returns the index of the `<` of the
+`openTag` is `{ name, contentStart, start? }`. It returns the index of the `<` of the
 closing tag. Indexes are UTF-16 code units, as in any JavaScript string. When
 the end cannot be found, it throws an `Error` with an `offset`, the index where
-the part that was left open starts.
+the part that was left open starts. When the closing tag itself is missing,
+the part left open is the whole content tag, so the offset is that of its
+opening tag, `openTag.start`, which content-tag passes. Without `start` it is
+the end of `source`.
 
 It also exports `findRepairs(template)`, which returns `find_repairs` as an
 array of `{ offset, text, start, end, message }`, with offsets in UTF-16 code

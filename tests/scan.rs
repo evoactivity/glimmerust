@@ -412,6 +412,14 @@ mod recovery {
     }
 
     #[test]
+    fn reports_a_missing_closing_tag_when_recovery_reads_to_the_end() {
+        // The class's template has no closing tag, so the scan reads on into
+        // the next template, whose `{{@name />` fails the strict scan.
+        let src = "{{this.x}}\n}\nconst Row = <template>\n  <Demo @name={{@name />\n</template>;\n";
+        assert_eq!(scan_error(src).kind, ScanErrorKind::MissingClosingTag);
+    }
+
+    #[test]
     fn keeps_the_strict_error_when_recovery_also_fails() {
         assert_eq!(
             scan_error("a{{!-- </template>").kind,

@@ -8,6 +8,8 @@ interface OpenTag {
   name: string;
   /** The index just after the opening tag, where the content starts. */
   contentStart: number;
+  /** The index of the `<` of the opening tag. */
+  start?: number;
 }
 
 /**
@@ -18,7 +20,9 @@ interface OpenTag {
  * UTF-16 code units, as in any JavaScript string.
  *
  * When the end cannot be found, throws an `Error` with an `offset`: the index
- * where the part that was left open starts.
+ * where the part that was left open starts. When the closing tag itself is
+ * missing, that is the opening tag at `openTag.start`, or the end of `source`
+ * when `start` is not given.
  */
 export function findEnd(source: string, openTag: OpenTag): number;
 

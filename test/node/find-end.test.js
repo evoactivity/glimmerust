@@ -85,6 +85,26 @@ describe("findEnd", function () {
     }
   });
 
+  it("puts a missing closing tag on the opening tag when its start is given", function () {
+    const source = [
+      "class Demo {",
+      "  <template>{{this.args.name}}",
+      "}",
+      "export const Row = <template>",
+      '  <table><template id="row"><tr></tr></template></table>',
+      "</template>;",
+    ].join("\n");
+    const start = source.indexOf("<template>");
+    const contentStart = start + "<template>".length;
+    try {
+      findEnd(source, { name: "template", start, contentStart });
+      expect.fail("findEnd should throw");
+    } catch (err) {
+      expect(err.message).to.equal("The closing `</template>` tag is missing");
+      expect(err.offset).to.equal(start);
+    }
+  });
+
   it("throws a TypeError for a bad open tag", function () {
     expect(() => findEnd("x", { contentStart: 0 })).to.throw(TypeError);
     expect(() => findEnd("x", { name: "template", contentStart: -1 })).to.throw(

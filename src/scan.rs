@@ -374,7 +374,18 @@ pub fn scan_content(src: &str, tag: &str) -> Result<usize, ScanError> {
         parts: None,
     }
     .run()
-    .map_err(|_| error)
+    // The strict error is usually the better one: it is where the template
+    // stops being readable. But when the second scan gets past it and still
+    // finds no closing tag, the strict scan only failed because it read on
+    // into the code after the template, and the closing tag is what is
+    // missing.
+    .map_err(|recovered| {
+        if recovered.kind == ScanErrorKind::MissingClosingTag {
+            recovered
+        } else {
+            error
+        }
+    })
 }
 
 struct Scanner<'a> {

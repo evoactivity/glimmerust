@@ -3,7 +3,7 @@
 use js_sys::{Array, JsString, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
-use crate::{find_repairs, scan_content};
+use crate::{find_repairs, scan_content, ScanErrorKind};
 
 #[wasm_bindgen]
 extern "C" {
@@ -23,7 +23,9 @@ extern "C" {
 /// JavaScript string.
 ///
 /// When the end cannot be found, throws an `Error` with an `offset`, the index
-/// where the unclosed part starts.
+/// where the unclosed part starts. When the closing tag itself is missing,
+/// that is the opening tag, at `openTag.start` if it is given, or else the
+/// end of `source`.
 #[wasm_bindgen(js_name = findEnd)]
 pub fn find_end(source: &JsString, open_tag: &JsValue) -> Result<f64, JsValue> {
     let name = Reflect::get(open_tag, &"name".into())?
@@ -39,11 +41,19 @@ pub fn find_end(source: &JsString, open_tag: &JsValue) -> Result<f64, JsValue> {
     let start = utf16_to_byte(&source, content_start)
         .ok_or_else(|| js_type_error("`openTag.contentStart` is not an index in `source`"))?;
 
+    // The opening tag's start is optional, so a bad value is ignored.
+    let open_start = Reflect::get(open_tag, &"start".into())?
+        .as_f64()
+        .filter(|open| *open >= 0.0 && open.fract() == 0.0 && *open <= content_start as f64);
+
     match scan_content(&source[start..], &name) {
         Ok(length) => Ok(byte_to_utf16(&source, start + length) as f64),
         Err(err) => {
             let error = js_error(&err.message(&name));
-            let offset = byte_to_utf16(&source, start + err.offset) as f64;
+            let offset = match (err.kind, open_start) {
+                (ScanErrorKind::MissingClosingTag, Some(open)) => open,
+                _ => byte_to_utf16(&source, start + err.offset) as f64,
+            };
             Reflect::set(&error, &"offset".into(), &offset.into())?;
             Err(error)
         }
