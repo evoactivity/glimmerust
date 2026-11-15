@@ -204,3 +204,64 @@ fn the_error_for_anything_else_ends_where_the_text_goes_without_whitespace() {
     let [repair] = find_repairs(template).try_into().unwrap();
     assert_eq!(&template[repair.start..repair.end], "<Demo @na");
 }
+
+#[test]
+fn unclosed_blocks_at_the_end() {
+    assert_eq!(repaired("{{#if x}}a"), "{{#if x}}a{{/if}}");
+    assert_eq!(
+        repaired("{{#each this.items as |item|}}\n  {{item}}\n"),
+        "{{#each this.items as |item|}}\n  {{item}}{{/each}}\n"
+    );
+    assert_eq!(
+        repaired("{{#if x}}a{{else}}b"),
+        "{{#if x}}a{{else}}b{{/if}}"
+    );
+    assert_eq!(repaired("{{~#if x~}}a"), "{{~#if x~}}a{{/if}}");
+}
+
+#[test]
+fn unclosed_block_inside_an_element_or_block() {
+    assert_eq!(
+        repaired("<div>{{#if x}}a</div>"),
+        "<div>{{#if x}}a{{/if}}</div>"
+    );
+    assert_eq!(repaired("{{#if x}}<p>a{{/if}}"), "{{#if x}}<p>a</p>{{/if}}");
+    assert_eq!(
+        repaired("{{#let 1 as |a|}}{{#if a}}b{{/let}}"),
+        "{{#let 1 as |a|}}{{#if a}}b{{/if}}{{/let}}"
+    );
+}
+
+#[test]
+fn an_opening_mustache_being_typed_gets_its_block_closed() {
+    assert_eq!(repaired("{{#if x"), "{{#if x}}{{/if}}");
+    assert_eq!(
+        repaired("<div>{{#if x\n<p>a</p></div>"),
+        "<div>{{#if x\n}}<p>a</p>{{/if}}</div>"
+    );
+}
+
+#[test]
+fn closed_blocks_need_nothing() {
+    for template in [
+        "{{#if x}}a{{else if y}}b{{else}}c{{/if}}",
+        "{{#each xs as |x|}}<p>{{x}}</p>{{/each}}",
+        "<div class=\"{{#if x}}a{{/if}}\"></div>",
+        "{{!-- {{#if x}} --}}<!-- {{#if}} -->",
+    ] {
+        assert_eq!(find_repairs(template), [], "{template:?}");
+    }
+}
+
+#[test]
+fn a_closing_mustache_that_matches_nothing_is_left_alone() {
+    assert_eq!(find_repairs("a{{/if}}"), []);
+}
+
+#[test]
+fn the_error_for_a_block_covers_its_opening_mustache() {
+    let template = "{{#if this.x}}\n<p>a</p>\n";
+    let [repair] = find_repairs(template).try_into().unwrap();
+    assert_eq!(&template[repair.start..repair.end], "{{#if this.x}}");
+    assert_eq!(repair.message, "The `if` block is not closed");
+}

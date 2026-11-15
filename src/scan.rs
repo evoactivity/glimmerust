@@ -100,7 +100,8 @@ pub struct Repair {
 ///
 /// An element whose end tag is missing, such as `<p>`, is closed just before
 /// the end tag of an element that contains it, or else at the end of the
-/// template. A void element such as `<br>` needs no end tag.
+/// template. A void element such as `<br>` needs no end tag. A block whose
+/// `{{/name}}` is missing, such as `{{#if x}}`, is closed in the same way.
 ///
 /// ```
 /// let repairs = glimmerust::find_repairs("<Demo @na\n<p>more</p>");
@@ -124,7 +125,7 @@ pub fn find_repairs(template: &str) -> Vec<Repair> {
         nested: Vec::new(),
         recover: true,
         repairs: Some(Vec::new()),
-        elements: Some(Elements::default()),
+        parts: Some(OpenParts::default()),
     };
     let result = scanner.run();
     let end = template.trim_end().len();
@@ -151,20 +152,29 @@ pub fn find_repairs(template: &str) -> Vec<Repair> {
             });
         }
     }
-    let mut elements = scanner.elements.take().unwrap_or_default();
+    let mut parts = scanner.parts.take().unwrap_or_default();
+    // A block's opening mustache that is still open at the end, such as
+    // `{{#if x`, also needs its `{{/if}}`.
+    if let Err(error) = result {
+        if error.kind == ScanErrorKind::UnclosedMustache && scanner.html.in_text() {
+            if let Some(block) = block_at(template.as_bytes(), error.offset) {
+                parts.block(block, error.offset, end);
+            }
+        }
+    }
     if let Some(repair) = scanner.html.repair(end) {
         repairs.push(repair);
         if let Some(tag) = scanner.html.repaired_tag() {
-            elements.tag(&tag, end);
+            parts.tag(&tag, end);
         }
     }
     // The tokenizer's repairs come after the scanner's at the same offset: a
     // mustache inside a tag closes before the tag does.
     repairs.extend(scanner.html.repairs.take().unwrap_or_default());
-    // Elements close last at the same offset, after any tag or mustache
-    // inside them.
-    elements.close_all(end);
-    repairs.extend(elements.repairs);
+    // Elements and blocks close last at the same offset, after any tag or
+    // mustache inside them.
+    parts.close_all(end);
+    repairs.extend(parts.repairs);
     repairs.sort_by_key(|repair| repair.offset);
     for repair in &mut repairs {
         repair.end = repair.start + template[repair.start..repair.end].trim_end().len();
@@ -172,34 +182,45 @@ pub fn find_repairs(template: &str) -> Vec<Repair> {
     repairs
 }
 
-// Elements that are not void, as `@glimmer/syntax` lists them in `voidMap`.
+// Void elements, which need no end tag, as `@glimmer/syntax` lists them in
+// `voidMap`.
 const VOID_ELEMENTS: &[&[u8]] = &[
     b"area", b"base", b"br", b"col", b"command", b"embed", b"hr", b"img", b"input", b"keygen",
     b"link", b"meta", b"param", b"source", b"track", b"wbr",
 ];
 
-// An element whose start tag has been read, and whose end tag has not.
-struct OpenElement {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PartKind {
+    Element,
+    Block,
+}
+
+// An element whose start tag has been read and whose end tag has not, or a
+// block such as `{{#if x}}` whose `{{/if}}` has not been read.
+struct OpenPart {
+    kind: PartKind,
     name: Vec<u8>,
     start: usize,
-    // The offset just after its start tag.
+    // The offset just after its start tag or opening mustache.
     end: usize,
 }
 
-// When collecting repairs, the elements that are open, and the end tags that
-// would close the ones that were left open.
+// When collecting repairs, the elements and blocks that are open, and the
+// text that would close the ones that were left open. They are kept in one
+// stack because Glimmer requires them to nest inside each other.
 #[derive(Default)]
-struct Elements {
-    open: Vec<OpenElement>,
+struct OpenParts {
+    open: Vec<OpenPart>,
     repairs: Vec<Repair>,
 }
 
-impl Elements {
+impl OpenParts {
     // Records a tag that was read in full, which ends just before `end`.
     fn tag(&mut self, tag: &Tag, end: usize) {
         if !tag.is_end {
             if !tag.self_closing && !VOID_ELEMENTS.contains(&tag.name.as_slice()) {
-                self.open.push(OpenElement {
+                self.open.push(OpenPart {
+                    kind: PartKind::Element,
                     name: tag.name.clone(),
                     start: tag.start,
                     end,
@@ -207,34 +228,100 @@ impl Elements {
             }
             return;
         }
-        // An end tag that matches no open element cannot be repaired by
-        // inserting text, so it is left for `@glimmer/syntax` to report.
-        let Some(index) = self.open.iter().rposition(|open| open.name == tag.name) else {
+        self.close(PartKind::Element, &tag.name, tag.start);
+    }
+
+    // Records a mustache from `start` to `end` that opens or closes a block.
+    fn block(&mut self, block: Block, start: usize, end: usize) {
+        match block {
+            Block::Open(name) => self.open.push(OpenPart {
+                kind: PartKind::Block,
+                name,
+                start,
+                end,
+            }),
+            Block::Close(name) => self.close(PartKind::Block, &name, start),
+        }
+    }
+
+    // Closes the open part with this kind and name that is nearest the top,
+    // where its end tag or `{{/name}}` starts at `offset`. The parts above it
+    // are closed first. One that matches no open part cannot be repaired by
+    // inserting text, so it is left for `@glimmer/syntax` to report.
+    fn close(&mut self, kind: PartKind, name: &[u8], offset: usize) {
+        let Some(index) = self
+            .open
+            .iter()
+            .rposition(|open| open.kind == kind && open.name == name)
+        else {
             return;
         };
-        self.close_above(index + 1, tag.start);
+        self.close_above(index + 1, offset);
         self.open.pop();
     }
 
-    // Closes every open element.
+    // Closes every open part.
     fn close_all(&mut self, offset: usize) {
         self.close_above(0, offset);
     }
 
-    // Closes the open elements from `index` up, innermost first, by inserting
-    // their end tags at `offset`.
+    // Closes the open parts from `index` up, innermost first, by inserting
+    // the text that closes each one at `offset`.
     fn close_above(&mut self, index: usize, offset: usize) {
         for open in self.open.drain(index..).rev() {
             let name = String::from_utf8_lossy(&open.name);
+            let (text, message) = match open.kind {
+                PartKind::Element => (
+                    format!("</{name}>"),
+                    format!("The `{name}` element is not closed"),
+                ),
+                PartKind::Block => (
+                    format!("{{{{/{name}}}}}"),
+                    format!("The `{name}` block is not closed"),
+                ),
+            };
             self.repairs.push(Repair {
                 offset,
-                text: format!("</{name}>"),
+                text,
                 start: open.start,
                 end: open.end,
-                message: format!("The `{name}` element is not closed"),
+                message,
             });
         }
     }
+}
+
+// A mustache that opens or closes a block, with the block's name.
+enum Block {
+    Open(Vec<u8>),
+    Close(Vec<u8>),
+}
+
+// Reads the block that the mustache at `open` opens or closes, if any, such
+// as `{{#if x}}`, `{{^if x}}` or `{{~/if}}`.
+fn block_at(src: &[u8], open: usize) -> Option<Block> {
+    let mut i = open + 2;
+    if src.get(i) == Some(&b'~') {
+        i += 1;
+    }
+    let sigil = *src.get(i)?;
+    if !matches!(sigil, b'#' | b'^' | b'/') {
+        return None;
+    }
+    let rest = trim_start(&src[i + 1..]);
+    let length = rest
+        .iter()
+        .position(|&c| c.is_ascii_whitespace() || matches!(c, b'}' | b'~' | b'<'))
+        .unwrap_or(rest.len());
+    if length == 0 {
+        return None;
+    }
+    let name = rest[..length].to_vec();
+    Some(if sigil == b'/' {
+        Block::Close(name)
+    } else {
+        Block::Open(name)
+    })
 }
 
 // The text that closes the mustache that `open` starts.
@@ -265,7 +352,7 @@ pub fn scan_content(src: &str, tag: &str) -> Result<usize, ScanError> {
         nested: Vec::new(),
         recover: false,
         repairs: None,
-        elements: None,
+        parts: None,
     }
     .run();
     let Err(error) = strict else {
@@ -284,7 +371,7 @@ pub fn scan_content(src: &str, tag: &str) -> Result<usize, ScanError> {
         nested: Vec::new(),
         recover: true,
         repairs: None,
-        elements: None,
+        parts: None,
     }
     .run()
     .map_err(|_| error)
@@ -303,8 +390,8 @@ struct Scanner<'a> {
     // When collecting repairs, the text that would close each mustache that
     // was left open, and where. See [find_repairs].
     repairs: Option<Vec<Repair>>,
-    // When collecting repairs, the elements that were read.
-    elements: Option<Elements>,
+    // When collecting repairs, the elements and blocks that are open.
+    parts: Option<OpenParts>,
 }
 
 // What kind of mustache was read, which decides whether it changes the HTML
@@ -376,8 +463,8 @@ impl Scanner<'_> {
     fn text(&mut self, start: usize, end: usize) -> Option<usize> {
         let mut pos = start;
         while let Some(tag) = self.html.next_tag(self.src, &mut pos, end) {
-            if let Some(elements) = &mut self.elements {
-                elements.tag(&tag, pos);
+            if let Some(parts) = &mut self.parts {
+                parts.tag(&tag, pos);
             }
             if tag.name != self.tag {
                 continue;
@@ -434,6 +521,13 @@ impl Scanner<'_> {
         }
         if kind == Mustache::Value && !self.html.state.is_comment() {
             self.html.mustache();
+        }
+        if let Some(parts) = &mut self.parts {
+            if self.html.in_text() {
+                if let Some(block) = block_at(src, open) {
+                    parts.block(block, open, end);
+                }
+            }
         }
         Ok(Next::Continue(end))
     }

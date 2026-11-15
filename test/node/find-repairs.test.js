@@ -51,6 +51,12 @@ describe("findRepairs", function () {
       "<div><span><p></div>",
       "<div><Demo @na",
       "<div><p>a</p\n<span></span></div>",
+      "{{#each this.items as |item|}}\n  {{item}}\n",
+      "<div>{{#if x}}a</div>",
+      "{{#if x}}<p>a{{/if}}",
+      "{{#let 1 as |a|}}{{#if a}}b{{/let}}",
+      "<div>{{#if x\n<p>a</p></div>",
+      "{{#if x}}a{{else}}b",
     ]) {
       const fixed = repaired(template);
       const ast = preprocess(fixed, { mode: "codemod" });

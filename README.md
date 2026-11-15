@@ -85,13 +85,17 @@ and then closes it:
   `</div>` in `<div><p></div>`, or else at the end of the template. A void
   element such as `<br>` needs no end tag. An end tag that matches no open
   element cannot be fixed by inserting text, so it is left as it is.
+- A block whose `{{/name}}` is missing, such as `{{#if x}}`, gets it, in the
+  same way as an element gets its end tag. Glimmer requires elements and
+  blocks to nest inside each other, so an end tag closes the blocks inside its
+  element first, and a `{{/name}}` closes the elements inside its block first.
 
 A part that is still open at the end of the template is closed there. A
 complete template gives no repairs.
 
 Each repair also has a `start` and an `end`, where the part that was left open
 starts and ends, and a `message` that says what it is. For an element, the
-part is its start tag. An editor can show these as the error,
+part is its start tag, and for a block it is its opening mustache. An editor can show these as the error,
 which is clearer than the error `@glimmer/syntax` gives. That error is often
 at the next tag, where it first notices that something is wrong.
 

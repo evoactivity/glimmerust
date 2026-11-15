@@ -208,6 +208,11 @@ impl Tokenizer {
         }
     }
 
+    /// Whether text is being read, outside any tag or comment.
+    pub(crate) fn in_text(&self) -> bool {
+        matches!(self.state, State::BeforeData | State::Data)
+    }
+
     fn in_tag(&self) -> bool {
         matches!(
             self.state,
