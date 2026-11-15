@@ -64,8 +64,9 @@ assert_eq!(
     find_repairs("<Demo @na\n<p>more</p>"),
     [Repair {
         offset: 10,
-        text: "/>",
+        text: "/>".into(),
         start: 0,
+        end: 9,
         message: "The `Demo` tag is not closed".into(),
     }]
 );
@@ -79,12 +80,18 @@ and then closes it:
 - A mustache gets `}}`, or `}}}` for a triple mustache. An unclosed string in
   a mustache is closed with its quote at the end of its line.
 - A comment gets `--}}`, `}}` or `-->`.
+- An element whose end tag is missing, such as `<p>`, gets its end tag. It
+  goes just before the end tag of an element that contains it, such as
+  `</div>` in `<div><p></div>`, or else at the end of the template. A void
+  element such as `<br>` needs no end tag. An end tag that matches no open
+  element cannot be fixed by inserting text, so it is left as it is.
 
 A part that is still open at the end of the template is closed there. A
 complete template gives no repairs.
 
-Each repair also has a `start`, where the part that was left open starts, and
-a `message` that says what it is. An editor can show these as the error,
+Each repair also has a `start` and an `end`, where the part that was left open
+starts and ends, and a `message` that says what it is. For an element, the
+part is its start tag. An editor can show these as the error,
 which is clearer than the error `@glimmer/syntax` gives. That error is often
 at the next tag, where it first notices that something is wrong.
 
@@ -107,7 +114,7 @@ the end cannot be found, it throws an `Error` with an `offset`, the index where
 the part that was left open starts.
 
 It also exports `findRepairs(template)`, which returns `find_repairs` as an
-array of `{ offset, text, start, message }`, with offsets in UTF-16 code
+array of `{ offset, text, start, end, message }`, with offsets in UTF-16 code
 units.
 
 Build it with `pnpm build`, which runs wasm-pack for Node and the browser, and

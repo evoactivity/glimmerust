@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use crate::html::{State, Tokenizer};
+use crate::html::{State, Tag, Tokenizer};
 
 /// Why the end of the content could not be found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,10 +73,15 @@ impl std::error::Error for ScanError {}
 pub struct Repair {
     /// The byte offset to insert `text` at.
     pub offset: usize,
-    pub text: &'static str,
+    pub text: String,
     /// The byte offset where the part that was left open starts, such as the
     /// `<` of a tag or the `{{` of a mustache.
     pub start: usize,
+    /// The byte offset where the part that was left open ends, without any
+    /// whitespace at its end. For an element it is the end of its start tag,
+    /// such as the `>` of `<p>`, and for anything else it is where `text` is
+    /// inserted.
+    pub end: usize,
     /// Says what was left open, such as ``The `Demo` tag is not closed``.
     pub message: String,
 }
@@ -93,14 +98,19 @@ pub struct Repair {
 /// closed as self-closing, such as `<Demo @na` with `/>`, so it needs no end
 /// tag.
 ///
+/// An element whose end tag is missing, such as `<p>`, is closed just before
+/// the end tag of an element that contains it, or else at the end of the
+/// template. A void element such as `<br>` needs no end tag.
+///
 /// ```
 /// let repairs = glimmerust::find_repairs("<Demo @na\n<p>more</p>");
 /// assert_eq!(
 ///     repairs,
 ///     [glimmerust::Repair {
 ///         offset: 10,
-///         text: "/>",
+///         text: "/>".into(),
 ///         start: 0,
+///         end: 9,
 ///         message: "The `Demo` tag is not closed".into(),
 ///     }]
 /// );
@@ -114,6 +124,7 @@ pub fn find_repairs(template: &str) -> Vec<Repair> {
         nested: Vec::new(),
         recover: true,
         repairs: Some(Vec::new()),
+        elements: Some(Elements::default()),
     };
     let result = scanner.run();
     let end = template.trim_end().len();
@@ -133,20 +144,97 @@ pub fn find_repairs(template: &str) -> Vec<Repair> {
         if let Some(text) = text {
             repairs.push(Repair {
                 offset: end,
-                text,
+                text: text.into(),
                 start: error.offset,
+                end,
                 message: error.message(""),
             });
         }
     }
+    let mut elements = scanner.elements.take().unwrap_or_default();
     if let Some(repair) = scanner.html.repair(end) {
         repairs.push(repair);
+        if let Some(tag) = scanner.html.repaired_tag() {
+            elements.tag(&tag, end);
+        }
     }
     // The tokenizer's repairs come after the scanner's at the same offset: a
     // mustache inside a tag closes before the tag does.
     repairs.extend(scanner.html.repairs.take().unwrap_or_default());
+    // Elements close last at the same offset, after any tag or mustache
+    // inside them.
+    elements.close_all(end);
+    repairs.extend(elements.repairs);
     repairs.sort_by_key(|repair| repair.offset);
+    for repair in &mut repairs {
+        repair.end = repair.start + template[repair.start..repair.end].trim_end().len();
+    }
     repairs
+}
+
+// Elements that are not void, as `@glimmer/syntax` lists them in `voidMap`.
+const VOID_ELEMENTS: &[&[u8]] = &[
+    b"area", b"base", b"br", b"col", b"command", b"embed", b"hr", b"img", b"input", b"keygen",
+    b"link", b"meta", b"param", b"source", b"track", b"wbr",
+];
+
+// An element whose start tag has been read, and whose end tag has not.
+struct OpenElement {
+    name: Vec<u8>,
+    start: usize,
+    // The offset just after its start tag.
+    end: usize,
+}
+
+// When collecting repairs, the elements that are open, and the end tags that
+// would close the ones that were left open.
+#[derive(Default)]
+struct Elements {
+    open: Vec<OpenElement>,
+    repairs: Vec<Repair>,
+}
+
+impl Elements {
+    // Records a tag that was read in full, which ends just before `end`.
+    fn tag(&mut self, tag: &Tag, end: usize) {
+        if !tag.is_end {
+            if !tag.self_closing && !VOID_ELEMENTS.contains(&tag.name.as_slice()) {
+                self.open.push(OpenElement {
+                    name: tag.name.clone(),
+                    start: tag.start,
+                    end,
+                });
+            }
+            return;
+        }
+        // An end tag that matches no open element cannot be repaired by
+        // inserting text, so it is left for `@glimmer/syntax` to report.
+        let Some(index) = self.open.iter().rposition(|open| open.name == tag.name) else {
+            return;
+        };
+        self.close_above(index + 1, tag.start);
+        self.open.pop();
+    }
+
+    // Closes every open element.
+    fn close_all(&mut self, offset: usize) {
+        self.close_above(0, offset);
+    }
+
+    // Closes the open elements from `index` up, innermost first, by inserting
+    // their end tags at `offset`.
+    fn close_above(&mut self, index: usize, offset: usize) {
+        for open in self.open.drain(index..).rev() {
+            let name = String::from_utf8_lossy(&open.name);
+            self.repairs.push(Repair {
+                offset,
+                text: format!("</{name}>"),
+                start: open.start,
+                end: open.end,
+                message: format!("The `{name}` element is not closed"),
+            });
+        }
+    }
 }
 
 // The text that closes the mustache that `open` starts.
@@ -177,6 +265,7 @@ pub fn scan_content(src: &str, tag: &str) -> Result<usize, ScanError> {
         nested: Vec::new(),
         recover: false,
         repairs: None,
+        elements: None,
     }
     .run();
     let Err(error) = strict else {
@@ -195,6 +284,7 @@ pub fn scan_content(src: &str, tag: &str) -> Result<usize, ScanError> {
         nested: Vec::new(),
         recover: true,
         repairs: None,
+        elements: None,
     }
     .run()
     .map_err(|_| error)
@@ -213,6 +303,8 @@ struct Scanner<'a> {
     // When collecting repairs, the text that would close each mustache that
     // was left open, and where. See [find_repairs].
     repairs: Option<Vec<Repair>>,
+    // When collecting repairs, the elements that were read.
+    elements: Option<Elements>,
 }
 
 // What kind of mustache was read, which decides whether it changes the HTML
@@ -284,6 +376,9 @@ impl Scanner<'_> {
     fn text(&mut self, start: usize, end: usize) -> Option<usize> {
         let mut pos = start;
         while let Some(tag) = self.html.next_tag(self.src, &mut pos, end) {
+            if let Some(elements) = &mut self.elements {
+                elements.tag(&tag, pos);
+            }
             if tag.name != self.tag {
                 continue;
             }
@@ -366,8 +461,9 @@ impl Scanner<'_> {
                     if let Some(repairs) = &mut self.repairs {
                         repairs.push(Repair {
                             offset: i,
-                            text: mustache_closing(&src[open..]),
+                            text: mustache_closing(&src[open..]).into(),
                             start: open,
+                            end: i,
                             message: "This mustache is not closed".into(),
                         });
                     }
@@ -396,8 +492,9 @@ impl Scanner<'_> {
         };
         repairs.push(Repair {
             offset: line_end,
-            text,
+            text: text.into(),
             start: quote,
+            end: line_end,
             message: "This string is not closed".into(),
         });
         Some(line_end)

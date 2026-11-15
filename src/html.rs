@@ -138,9 +138,25 @@ impl Tokenizer {
         };
         Some(Repair {
             offset,
-            text,
+            text: text.into(),
             start,
+            end: offset,
             message,
+        })
+    }
+
+    /// The tag being read, as it is once [Tokenizer::repair] closes it. A
+    /// start tag is closed as self-closing. Returns `None` in a comment.
+    pub(crate) fn repaired_tag(&self) -> Option<Tag> {
+        if self.state.is_comment() {
+            return None;
+        }
+        let tag = self.tag.as_ref()?;
+        Some(Tag {
+            start: tag.start,
+            name: tag.name.clone(),
+            is_end: tag.is_end,
+            self_closing: !tag.is_end,
         })
     }
 
@@ -250,13 +266,19 @@ impl Tokenizer {
             let i = *pos;
             let c = src[i];
             if let Some(next) = self.recovery_point(src, i, end) {
+                let mut repaired = None;
                 if let Some(repair) = self.repair(i) {
                     if let Some(repairs) = &mut self.repairs {
                         repairs.push(repair);
+                        repaired = self.repaired_tag();
                     }
                 }
                 self.abandon_tag();
                 *pos = next;
+                // With the repair inserted, the tag is read in full.
+                if repaired.is_some() {
+                    return repaired;
+                }
                 continue;
             }
             // Each arm either consumes `c` by moving `*pos` on, or moves to a

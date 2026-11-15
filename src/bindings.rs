@@ -53,10 +53,11 @@ pub fn find_end(source: &JsString, open_tag: &JsValue) -> Result<f64, JsValue> {
 /// Finds the text that would close the parts of a template that are still
 /// being typed, such as `<Demo @na` or `{{this.na`.
 ///
-/// Returns an array of `{ offset, text, start, message }`, sorted by
+/// Returns an array of `{ offset, text, start, end, message }`, sorted by
 /// `offset`. Inserting each `text` at its `offset` in `template` closes every
-/// unclosed tag, attribute value, mustache and comment. `start` is where the
-/// part that was left open starts, and `message` says what it is. A template that is already complete gives an
+/// unclosed element, tag, attribute value, mustache and comment. `start` and
+/// `end` are where the part that was left open starts and ends, and `message`
+/// says what it is. A template that is already complete gives an
 /// empty array. Offsets are UTF-16 code units, as in any JavaScript string.
 #[wasm_bindgen(js_name = findRepairs)]
 pub fn find_repairs_js(template: &JsString) -> Result<Array, JsValue> {
@@ -69,6 +70,8 @@ pub fn find_repairs_js(template: &JsString) -> Result<Array, JsValue> {
         Reflect::set(&item, &"text".into(), &repair.text.into())?;
         let start = byte_to_utf16(&template, repair.start) as f64;
         Reflect::set(&item, &"start".into(), &start.into())?;
+        let end = byte_to_utf16(&template, repair.end) as f64;
+        Reflect::set(&item, &"end".into(), &end.into())?;
         Reflect::set(&item, &"message".into(), &repair.message.into())?;
         result.push(&item);
     }

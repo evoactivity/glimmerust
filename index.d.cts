@@ -29,6 +29,12 @@ interface Repair {
   text: string;
   /** The index where the part left open starts, such as the `<` of a tag. */
   start: number;
+  /**
+   * The index where the part left open ends, without whitespace at its end.
+   * For an element it is the end of its start tag, and for anything else it
+   * is `offset`.
+   */
+  end: number;
   /** Says what was left open, such as ``The `Demo` tag is not closed``. */
   message: string;
 }
@@ -37,8 +43,8 @@ interface Repair {
  * Finds the text that would close the parts of a template that are still
  * being typed, such as `<Demo @na` or `{{this.na`.
  *
- * Inserting each `text` at its `offset` closes every unclosed tag, attribute
- * value, mustache and comment. The repairs are sorted by `offset`, and a
+ * Inserting each `text` at its `offset` closes every unclosed element, tag,
+ * attribute value, mustache and comment. The repairs are sorted by `offset`, and a
  * complete template gives none. Offsets are UTF-16 code units, as in any
  * JavaScript string.
  */

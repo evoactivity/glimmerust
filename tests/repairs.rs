@@ -6,7 +6,7 @@ fn repaired(template: &str) -> String {
     let mut last = 0;
     for repair in find_repairs(template) {
         result.push_str(&template[last..repair.offset]);
-        result.push_str(repair.text);
+        result.push_str(&repair.text);
         last = repair.offset;
     }
     result.push_str(&template[last..]);
@@ -137,4 +137,70 @@ fn repairs_say_what_was_left_open() {
         described("a <!-- b"),
         [("<!-- b", "This HTML comment is not closed".into())]
     );
+}
+
+#[test]
+fn unclosed_elements_at_the_end() {
+    assert_eq!(repaired("<p>a"), "<p>a</p>");
+    assert_eq!(repaired("<div><p>a\n"), "<div><p>a</p></div>\n");
+    // Glimmer does not close a `<p>` when another one starts, so the second is
+    // a child of the first.
+    assert_eq!(
+        repaired("<p>\n\n<p>after</p>\n"),
+        "<p>\n\n<p>after</p></p>\n"
+    );
+}
+
+#[test]
+fn unclosed_element_inside_another() {
+    assert_eq!(repaired("<div><p></div>"), "<div><p></p></div>");
+    assert_eq!(
+        repaired("<div><span><p></div>"),
+        "<div><span><p></p></span></div>"
+    );
+}
+
+#[test]
+fn elements_that_need_no_end_tag() {
+    for template in ["<br><input><img src=\"a\">", "<p/>", "<Demo />", "<p></p>"] {
+        assert_eq!(find_repairs(template), [], "{template:?}");
+    }
+}
+
+#[test]
+fn an_end_tag_being_typed_closes_its_element() {
+    assert_eq!(
+        repaired("<div><p>a</p\n<span></span></div>"),
+        "<div><p>a</p\n><span></span></div>"
+    );
+}
+
+#[test]
+fn an_end_tag_that_matches_nothing_is_left_alone() {
+    assert_eq!(find_repairs("<p>a</p></span>"), []);
+}
+
+#[test]
+fn elements_close_after_what_is_open_inside_them() {
+    assert_eq!(repaired("<div><Demo @na"), "<div><Demo @na/></div>");
+    assert_eq!(repaired("<p>{{this.x"), "<p>{{this.x}}</p>");
+    assert_eq!(
+        repaired("<div><p><Demo @na\n</div>"),
+        "<div><p><Demo @na\n/></p></div>"
+    );
+}
+
+#[test]
+fn the_error_for_an_element_covers_its_start_tag() {
+    let template = "<div class=\"a\">\n<p>after</p>\n";
+    let [repair] = find_repairs(template).try_into().unwrap();
+    assert_eq!(&template[repair.start..repair.end], "<div class=\"a\">");
+    assert_eq!(repair.message, "The `div` element is not closed");
+}
+
+#[test]
+fn the_error_for_anything_else_ends_where_the_text_goes_without_whitespace() {
+    let template = "<Demo @na\n\n<p>after</p>";
+    let [repair] = find_repairs(template).try_into().unwrap();
+    assert_eq!(&template[repair.start..repair.end], "<Demo @na");
 }

@@ -25,6 +25,7 @@ describe("findRepairs", function () {
         offset: 10,
         text: "/>",
         start: 0,
+        end: 9,
         message: "The `Demo` tag is not closed",
       },
     ]);
@@ -46,6 +47,10 @@ describe("findRepairs", function () {
       '<Demo @na\n<p>{{this.x</p>\n<Other @a="b',
       "a {{!-- b",
       "a <!-- b",
+      "\n  <p>\n\n  <p>after</p>\n",
+      "<div><span><p></div>",
+      "<div><Demo @na",
+      "<div><p>a</p\n<span></span></div>",
     ]) {
       const fixed = repaired(template);
       const ast = preprocess(fixed, { mode: "codemod" });
