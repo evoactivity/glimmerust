@@ -77,7 +77,7 @@ pub struct Repair {
     /// The byte offset where the part that was left open starts, such as the
     /// `<` of a tag or the `{{` of a mustache.
     pub start: usize,
-    /// Says what was left open, such as ``The `<Demo>` tag is not closed``.
+    /// Says what was left open, such as ``The `Demo` tag is not closed``.
     pub message: String,
 }
 
@@ -101,7 +101,7 @@ pub struct Repair {
 ///         offset: 10,
 ///         text: "/>",
 ///         start: 0,
-///         message: "The `<Demo>` tag is not closed".into(),
+///         message: "The `Demo` tag is not closed".into(),
 ///     }]
 /// );
 /// ```

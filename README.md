@@ -66,7 +66,7 @@ assert_eq!(
         offset: 10,
         text: "/>",
         start: 0,
-        message: "The `<Demo>` tag is not closed".into(),
+        message: "The `Demo` tag is not closed".into(),
     }]
 );
 ```

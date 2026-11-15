@@ -25,7 +25,7 @@ describe("findRepairs", function () {
         offset: 10,
         text: "/>",
         start: 0,
-        message: "The `<Demo>` tag is not closed",
+        message: "The `Demo` tag is not closed",
       },
     ]);
   });

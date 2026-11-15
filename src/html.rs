@@ -131,11 +131,10 @@ impl Tokenizer {
         } else {
             let tag = tag?;
             let name = String::from_utf8_lossy(&tag.name);
-            let slash = if tag.is_end { "/" } else { "" };
-            (
-                tag.start,
-                format!("The `<{slash}{name}>` tag is not closed"),
-            )
+            // The name is not written as `<name>`, because a message shown as
+            // markdown would drop it as an HTML tag.
+            let kind = if tag.is_end { "end tag" } else { "tag" };
+            (tag.start, format!("The `{name}` {kind} is not closed"))
         };
         Some(Repair {
             offset,

@@ -29,7 +29,7 @@ interface Repair {
   text: string;
   /** The index where the part left open starts, such as the `<` of a tag. */
   start: number;
-  /** Says what was left open, such as ``The `<Demo>` tag is not closed``. */
+  /** Says what was left open, such as ``The `Demo` tag is not closed``. */
   message: string;
 }
 

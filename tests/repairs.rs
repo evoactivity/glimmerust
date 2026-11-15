@@ -108,7 +108,7 @@ fn described(template: &str) -> Vec<(&str, String)> {
 fn repairs_say_what_was_left_open() {
     assert_eq!(
         described("<Demo @na\n<p>more</p>"),
-        [("<Demo @na\n", "The `<Demo>` tag is not closed".into())]
+        [("<Demo @na\n", "The `Demo` tag is not closed".into())]
     );
     assert_eq!(
         described("<Demo @name=\"on\n<p>more</p>"),
@@ -116,7 +116,7 @@ fn repairs_say_what_was_left_open() {
     );
     assert_eq!(
         described("<p>a</p"),
-        [("</p", "The `</p>` tag is not closed".into())]
+        [("</p", "The `p` end tag is not closed".into())]
     );
     assert_eq!(
         described("<p>{{this.na</p>"),
