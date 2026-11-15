@@ -536,6 +536,7 @@ impl Scanner<'_> {
     // offset just after it, and whether it ended with `}}}}`.
     fn mustache_end(&mut self, open: usize, mut i: usize) -> Result<(usize, bool), ScanError> {
         let src = self.src;
+        let tokens_start = i;
         while i < src.len() {
             let rest = &src[i..];
             match src[i] {
@@ -551,22 +552,39 @@ impl Scanner<'_> {
                 b'}' if rest.starts_with(b"}}}") => return Ok((i + 3, false)),
                 b'}' if rest.starts_with(b"}}") => return Ok((i + 2, false)),
                 b'~' if rest.starts_with(b"~}}") => return Ok((i + 3, false)),
-                b'<' if self.recover => {
-                    if let Some(repairs) = &mut self.repairs {
-                        repairs.push(Repair {
-                            offset: i,
-                            text: mustache_closing(&src[open..]).into(),
-                            start: open,
-                            end: i,
-                            message: "This mustache is not closed".into(),
-                        });
-                    }
-                    return Ok((i, false));
+                b'<' if self.recover => return Ok((self.close_mustache(open, i), false)),
+                // A `>` is only valid as the partial sigil, as in
+                // `{{>name}}`. Anywhere else it ends a mustache that was left
+                // open in a tag, such as `<Demo @name={{@name />`, together
+                // with a `/` just before it.
+                b'>' if self.recover && i != tokens_start => {
+                    let end = if i > tokens_start && src[i - 1] == b'/' {
+                        i - 1
+                    } else {
+                        i
+                    };
+                    return Ok((self.close_mustache(open, end), false));
                 }
                 _ => i += 1,
             }
         }
         Err(unclosed(open))
+    }
+
+    // Ends the mustache at `open`, which was left open, at `end`. When
+    // collecting repairs, records the text that closes it there. Returns
+    // `end`.
+    fn close_mustache(&mut self, open: usize, end: usize) -> usize {
+        if let Some(repairs) = &mut self.repairs {
+            repairs.push(Repair {
+                offset: end,
+                text: mustache_closing(&self.src[open..]).into(),
+                start: open,
+                end,
+                message: "This mustache is not closed".into(),
+            });
+        }
+        end
     }
 
     // When collecting repairs, closes a string in a mustache that was left

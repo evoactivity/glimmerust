@@ -38,12 +38,15 @@ was left open and where it starts.
 An editor sees templates while they are being typed, with a tag, an attribute
 value or a mustache left open, such as `<Demo @foo="x" @na`. Read strictly,
 the `</template>` that follows is then part of that tag. When the strict scan
-cannot find the end, the scanner tries again with three more rules:
+cannot find the end, the scanner tries again with four more rules:
 
 - A `<` inside a tag, outside quotes, ends the tag.
 - In a quoted attribute value, a new line followed by the closing tag ends the
   tag.
 - A `<` inside a mustache, outside a string, ends the mustache.
+- A `>` inside a mustache, outside a string, ends the mustache, together with
+  a `/` just before it, as in `<Demo @name={{@name />`. A `>` straight after
+  the `{{` is a partial, as in `{{>name}}`, so it does not end it.
 
 `@glimmer/syntax` rejects a `<` in those places, and the second rule only
 applies when the strict scan has failed, so these rules never change the end

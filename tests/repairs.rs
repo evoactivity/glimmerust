@@ -84,8 +84,9 @@ fn unclosed_comments() {
 #[test]
 fn mustache_in_an_html_comment_is_still_a_mustache() {
     // The Handlebars lexer runs before the HTML tokenizer, as in
-    // `@glimmer/syntax`, so `{{` starts a mustache inside `<!-- -->`.
-    assert_eq!(repaired("<!-- {{ -->"), "<!-- {{ -->}}-->");
+    // `@glimmer/syntax`, so `{{` starts a mustache inside `<!-- -->`. The
+    // `>` of `-->` ends that mustache, and the comment is closed after it.
+    assert_eq!(repaired("<!-- {{ -->"), "<!-- {{ --}}>-->");
 }
 
 #[test]
@@ -264,4 +265,22 @@ fn the_error_for_a_block_covers_its_opening_mustache() {
     let [repair] = find_repairs(template).try_into().unwrap();
     assert_eq!(&template[repair.start..repair.end], "{{#if this.x}}");
     assert_eq!(repair.message, "The `if` block is not closed");
+}
+
+#[test]
+fn a_mustache_left_open_before_the_end_of_a_tag() {
+    assert_eq!(
+        repaired("<Demo @name={{@name />\n<p>a</p>"),
+        "<Demo @name={{@name }}/>\n<p>a</p>"
+    );
+    assert_eq!(
+        repaired("<div class={{this.x>a</div>"),
+        "<div class={{this.x}}>a</div>"
+    );
+}
+
+#[test]
+fn a_partial_is_not_ended_by_its_sigil() {
+    assert_eq!(find_repairs("{{>partial}}"), []);
+    assert_eq!(find_repairs("{{~> partial}}"), []);
 }

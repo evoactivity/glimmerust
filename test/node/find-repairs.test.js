@@ -47,6 +47,7 @@ describe("findRepairs", function () {
       '<Demo @na\n<p>{{this.x</p>\n<Other @a="b',
       "a {{!-- b",
       "a <!-- b",
+      "<!-- {{ -->",
       "\n  <p>\n\n  <p>after</p>\n",
       "<div><span><p></div>",
       "<div><Demo @na",
@@ -57,6 +58,7 @@ describe("findRepairs", function () {
       "{{#let 1 as |a|}}{{#if a}}b{{/let}}",
       "<div>{{#if x\n<p>a</p></div>",
       "{{#if x}}a{{else}}b",
+      '\n  {{#if}}\n\n  {{thing\n\n  <Demo @name=""\n\n  <Demo @name={{@name />\n\n  <p>\n\n  <p>after</p>\n',
     ]) {
       const fixed = repaired(template);
       const ast = preprocess(fixed, { mode: "codemod" });
