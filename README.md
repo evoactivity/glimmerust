@@ -62,7 +62,12 @@ use glimmerust::{find_repairs, Repair};
 
 assert_eq!(
     find_repairs("<Demo @na\n<p>more</p>"),
-    [Repair { offset: 10, text: "/>" }]
+    [Repair {
+        offset: 10,
+        text: "/>",
+        start: 0,
+        message: "The `<Demo>` tag is not closed".into(),
+    }]
 );
 ```
 
@@ -77,6 +82,11 @@ and then closes it:
 
 A part that is still open at the end of the template is closed there. A
 complete template gives no repairs.
+
+Each repair also has a `start`, where the part that was left open starts, and
+a `message` that says what it is. An editor can show these as the error,
+which is clearer than the error `@glimmer/syntax` gives. That error is often
+at the next tag, where it first notices that something is wrong.
 
 ### From JavaScript
 
@@ -97,7 +107,8 @@ the end cannot be found, it throws an `Error` with an `offset`, the index where
 the part that was left open starts.
 
 It also exports `findRepairs(template)`, which returns `find_repairs` as an
-array of `{ offset, text }`, with offsets in UTF-16 code units.
+array of `{ offset, text, start, message }`, with offsets in UTF-16 code
+units.
 
 Build it with `pnpm build`, which runs wasm-pack for Node and the browser, and
 test it with `pnpm test`.

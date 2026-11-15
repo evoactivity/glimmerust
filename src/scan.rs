@@ -69,11 +69,16 @@ impl fmt::Display for ScanError {
 impl std::error::Error for ScanError {}
 
 /// Text to insert into a template, to close something that was left open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Repair {
     /// The byte offset to insert `text` at.
     pub offset: usize,
     pub text: &'static str,
+    /// The byte offset where the part that was left open starts, such as the
+    /// `<` of a tag or the `{{` of a mustache.
+    pub start: usize,
+    /// Says what was left open, such as ``The `<Demo>` tag is not closed``.
+    pub message: String,
 }
 
 /// Finds what a template that is being typed left open, and the text that
@@ -90,7 +95,15 @@ pub struct Repair {
 ///
 /// ```
 /// let repairs = glimmerust::find_repairs("<Demo @na\n<p>more</p>");
-/// assert_eq!(repairs, [glimmerust::Repair { offset: 10, text: "/>" }]);
+/// assert_eq!(
+///     repairs,
+///     [glimmerust::Repair {
+///         offset: 10,
+///         text: "/>",
+///         start: 0,
+///         message: "The `<Demo>` tag is not closed".into(),
+///     }]
+/// );
 /// ```
 pub fn find_repairs(template: &str) -> Vec<Repair> {
     let mut scanner = Scanner {
@@ -118,11 +131,16 @@ pub fn find_repairs(template: &str) -> Vec<Repair> {
             _ => None,
         };
         if let Some(text) = text {
-            repairs.push(Repair { offset: end, text });
+            repairs.push(Repair {
+                offset: end,
+                text,
+                start: error.offset,
+                message: error.message(""),
+            });
         }
     }
-    if let Some(text) = scanner.html.closing_text() {
-        repairs.push(Repair { offset: end, text });
+    if let Some(repair) = scanner.html.repair(end) {
+        repairs.push(repair);
     }
     // The tokenizer's repairs come after the scanner's at the same offset: a
     // mustache inside a tag closes before the tag does.
@@ -346,8 +364,12 @@ impl Scanner<'_> {
                 b'~' if rest.starts_with(b"~}}") => return Ok((i + 3, false)),
                 b'<' if self.recover => {
                     if let Some(repairs) = &mut self.repairs {
-                        let text = mustache_closing(&src[open..]);
-                        repairs.push(Repair { offset: i, text });
+                        repairs.push(Repair {
+                            offset: i,
+                            text: mustache_closing(&src[open..]),
+                            start: open,
+                            message: "This mustache is not closed".into(),
+                        });
                     }
                     return Ok((i, false));
                 }
@@ -375,6 +397,8 @@ impl Scanner<'_> {
         repairs.push(Repair {
             offset: line_end,
             text,
+            start: quote,
+            message: "This string is not closed".into(),
         });
         Some(line_end)
     }

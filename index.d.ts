@@ -27,6 +27,10 @@ interface Repair {
   offset: number;
   /** The text that closes the part left open, such as `"/>"` or `"}}"`. */
   text: string;
+  /** The index where the part left open starts, such as the `<` of a tag. */
+  start: number;
+  /** Says what was left open, such as ``The `<Demo>` tag is not closed``. */
+  message: string;
 }
 
 /**

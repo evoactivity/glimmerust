@@ -95,3 +95,46 @@ fn several_repairs() {
         "<Demo @na\n/><p>{{this.x}}</p>\n<Other @a=\"b\"/>"
     );
 }
+
+// Each repair says what was left open, and where it starts.
+fn described(template: &str) -> Vec<(&str, String)> {
+    find_repairs(template)
+        .into_iter()
+        .map(|repair| (&template[repair.start..repair.offset], repair.message))
+        .collect()
+}
+
+#[test]
+fn repairs_say_what_was_left_open() {
+    assert_eq!(
+        described("<Demo @na\n<p>more</p>"),
+        [("<Demo @na\n", "The `<Demo>` tag is not closed".into())]
+    );
+    assert_eq!(
+        described("<Demo @name=\"on\n<p>more</p>"),
+        [("\"on", "This attribute value is not closed".into())]
+    );
+    assert_eq!(
+        described("<p>a</p"),
+        [("</p", "The `</p>` tag is not closed".into())]
+    );
+    assert_eq!(
+        described("<p>{{this.na</p>"),
+        [("{{this.na", "This mustache is not closed".into())]
+    );
+    assert_eq!(
+        described("{{t \"abc\n<p></p>"),
+        [
+            ("\"abc", "This string is not closed".into()),
+            ("{{t \"abc\n", "This mustache is not closed".into()),
+        ]
+    );
+    assert_eq!(
+        described("a {{!-- b"),
+        [("{{!-- b", "This comment is not closed".into())]
+    );
+    assert_eq!(
+        described("a <!-- b"),
+        [("<!-- b", "This HTML comment is not closed".into())]
+    );
+}

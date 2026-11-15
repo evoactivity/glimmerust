@@ -109,9 +109,44 @@ impl Tokenizer {
         }
     }
 
-    /// The text that would close the tag or comment being read, if any. A
-    /// start tag is closed as self-closing, so it needs no end tag.
-    pub(crate) fn closing_text(&self) -> Option<&'static str> {
+    /// The repair that closes the tag or comment being read, if any, with its
+    /// text inserted at `offset`. A start tag is closed as self-closing, so it
+    /// needs no end tag.
+    pub(crate) fn repair(&self, offset: usize) -> Option<Repair> {
+        let text = self.closing_text()?;
+        let tag = self.tag.as_ref();
+        let (start, message) = if self.state.is_comment() {
+            (
+                self.comment_start,
+                "This HTML comment is not closed".to_string(),
+            )
+        } else if matches!(
+            self.state,
+            State::AttributeValueDoubleQuoted | State::AttributeValueSingleQuoted
+        ) {
+            (
+                self.quote_start,
+                "This attribute value is not closed".to_string(),
+            )
+        } else {
+            let tag = tag?;
+            let name = String::from_utf8_lossy(&tag.name);
+            let slash = if tag.is_end { "/" } else { "" };
+            (
+                tag.start,
+                format!("The `<{slash}{name}>` tag is not closed"),
+            )
+        };
+        Some(Repair {
+            offset,
+            text,
+            start,
+            message,
+        })
+    }
+
+    // The text that would close the tag or comment being read, if any.
+    fn closing_text(&self) -> Option<&'static str> {
         let end_tag = self.tag.as_ref().is_some_and(|tag| tag.is_end);
         Some(match self.state {
             State::AttributeValueDoubleQuoted if end_tag => "\">",
@@ -216,9 +251,9 @@ impl Tokenizer {
             let i = *pos;
             let c = src[i];
             if let Some(next) = self.recovery_point(src, i, end) {
-                if let Some(text) = self.closing_text() {
+                if let Some(repair) = self.repair(i) {
                     if let Some(repairs) = &mut self.repairs {
-                        repairs.push(Repair { offset: i, text });
+                        repairs.push(repair);
                     }
                 }
                 self.abandon_tag();

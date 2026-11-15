@@ -21,14 +21,20 @@ describe("findRepairs", function () {
 
   it("closes a tag that is being typed in the middle of a template", function () {
     expect(findRepairs("<Demo @na\n<p>more</p>")).to.deep.equal([
-      { offset: 10, text: "/>" },
+      {
+        offset: 10,
+        text: "/>",
+        start: 0,
+        message: "The `<Demo>` tag is not closed",
+      },
     ]);
   });
 
   it("gives offsets in UTF-16 code units", function () {
     const template = "<p>😀</p><Demo @na\n<p>more</p>";
-    const [{ offset }] = findRepairs(template);
+    const [{ offset, start }] = findRepairs(template);
     expect(template.slice(0, offset)).to.equal("<p>😀</p><Demo @na\n");
+    expect(template.slice(start, offset)).to.equal("<Demo @na\n");
   });
 
   it("gives templates that @glimmer/syntax reads in full", function () {
