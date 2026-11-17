@@ -71,6 +71,7 @@ describe("findEnd", function () {
     } catch (err) {
       expect(err.message).to.match(/This comment is not closed/);
       expect(err.offset).to.equal(source.indexOf("{{!--"));
+      expect(err.code).to.equal("unclosed-mustache-comment");
     }
   });
 
@@ -102,6 +103,7 @@ describe("findEnd", function () {
     } catch (err) {
       expect(err.message).to.equal("The closing `</template>` tag is missing");
       expect(err.offset).to.equal(start);
+      expect(err.code).to.equal("missing-closing-tag");
     }
   });
 

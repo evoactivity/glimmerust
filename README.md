@@ -124,7 +124,8 @@ the end cannot be found, it throws an `Error` with an `offset`, the index where
 the part that was left open starts. When the closing tag itself is missing,
 the part left open is the whole content tag, so the offset is that of its
 opening tag, `openTag.start`, which content-tag passes. Without `start` it is
-the end of `source`.
+the end of `source`. The error also has a `code` that says what was left open,
+such as `"missing-closing-tag"` or `"unclosed-mustache"`.
 
 It also exports `findRepairs(template)`, which returns `find_repairs` as an
 array of `{ offset, text, start, end, message }`, with offsets in UTF-16 code

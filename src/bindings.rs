@@ -55,6 +55,7 @@ pub fn find_end(source: &JsString, open_tag: &JsValue) -> Result<f64, JsValue> {
                 _ => byte_to_utf16(&source, start + err.offset) as f64,
             };
             Reflect::set(&error, &"offset".into(), &offset.into())?;
+            Reflect::set(&error, &"code".into(), &err.kind.code().into())?;
             Err(error)
         }
     }

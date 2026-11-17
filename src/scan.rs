@@ -31,6 +31,21 @@ pub enum ScanErrorKind {
     UnclosedAttributeValue,
 }
 
+impl ScanErrorKind {
+    /// A fixed name for the kind, which the JavaScript error has as `code`.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::MissingClosingTag => "missing-closing-tag",
+            Self::UnclosedNestedTag => "unclosed-nested-tag",
+            Self::UnclosedMustache => "unclosed-mustache",
+            Self::UnclosedMustacheComment => "unclosed-mustache-comment",
+            Self::UnclosedRawBlock => "unclosed-raw-block",
+            Self::UnclosedHtmlComment => "unclosed-html-comment",
+            Self::UnclosedAttributeValue => "unclosed-attribute-value",
+        }
+    }
+}
+
 /// The end of the content could not be found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScanError {

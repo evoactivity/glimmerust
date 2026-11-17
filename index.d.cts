@@ -23,6 +23,10 @@ interface OpenTag {
  * where the part that was left open starts. When the closing tag itself is
  * missing, that is the opening tag at `openTag.start`, or the end of `source`
  * when `start` is not given.
+ *
+ * The error also has a `code` that says what was left open, such as
+ * `"missing-closing-tag"` or `"unclosed-mustache"`. content-tag reports a
+ * `"missing-closing-tag"` on the opening tag.
  */
 export function findEnd(source: string, openTag: OpenTag): number;
 
