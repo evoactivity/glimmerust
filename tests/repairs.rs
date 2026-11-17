@@ -248,7 +248,9 @@ fn closed_blocks_need_nothing() {
         "{{#if x}}a{{else if y}}b{{else}}c{{/if}}",
         "{{#each xs as |x|}}<p>{{x}}</p>{{/each}}",
         "<div class=\"{{#if x}}a{{/if}}\"></div>",
-        "{{!-- {{#if x}} --}}<!-- {{#if}} -->",
+        "{{!-- {{#if x}} --}}",
+        "{{#if x}}<!-- {{/if}} -->",
+        "<!-- {{#if x}} -->{{/if}}",
     ] {
         assert_eq!(find_repairs(template), [], "{template:?}");
     }
@@ -283,4 +285,45 @@ fn a_mustache_left_open_before_the_end_of_a_tag() {
 fn a_partial_is_not_ended_by_its_sigil() {
     assert_eq!(find_repairs("{{>partial}}"), []);
     assert_eq!(find_repairs("{{~> partial}}"), []);
+}
+
+#[test]
+fn a_block_opened_in_an_html_comment_is_closed() {
+    // Handlebars pairs blocks before the HTML is read, so the comment does
+    // not hide the block.
+    assert_eq!(repaired("<!-- {{#if x}} -->"), "<!-- {{#if x}} -->{{/if}}");
+}
+
+#[test]
+fn a_closing_brace_that_was_typed_is_not_repeated() {
+    assert_eq!(repaired("<p>{{foo}</p>"), "<p>{{foo}}</p>");
+    assert_eq!(repaired("<p>{{foo} </p>"), "<p>{{foo}} </p>");
+    assert_eq!(repaired("{{{foo}"), "{{{foo}}}");
+    assert_eq!(repaired("{{{foo}}<p></p>"), "{{{foo}}}<p></p>");
+    assert_eq!(repaired("{{foo}"), "{{foo}}");
+}
+
+#[test]
+fn a_mustache_left_open_in_an_attribute_at_the_end() {
+    assert_eq!(repaired("<Demo @a={{foo"), "<Demo @a={{foo}}/>");
+    assert_eq!(repaired("<Demo @a={{foo  \n"), "<Demo @a={{foo}}/>  \n");
+}
+
+#[test]
+fn a_string_left_open_before_whitespace_at_the_end() {
+    assert_eq!(repaired("{{foo \"bar  "), "{{foo \"bar\"}}  ");
+    assert_eq!(
+        repaired("{{foo \"bar  \n<p></p>"),
+        "{{foo \"bar\"  \n}}<p></p>"
+    );
+}
+
+#[test]
+fn an_html_comment_being_typed_keeps_the_dashes_it_has() {
+    assert_eq!(repaired("a<!"), "a<!---->");
+    assert_eq!(repaired("a<!-"), "a<!---->");
+    assert_eq!(repaired("a<!--"), "a<!---->");
+    assert_eq!(repaired("a<!-- b"), "a<!-- b-->");
+    assert_eq!(repaired("a<!-- b -"), "a<!-- b -->");
+    assert_eq!(repaired("a<!-- b --"), "a<!-- b -->");
 }

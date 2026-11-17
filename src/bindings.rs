@@ -3,7 +3,7 @@
 use js_sys::{Array, JsString, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
-use crate::{find_repairs, scan_content, ScanErrorKind};
+use crate::{find_repairs, scan_content};
 
 #[wasm_bindgen]
 extern "C" {
@@ -41,19 +41,11 @@ pub fn find_end(source: &JsString, open_tag: &JsValue) -> Result<f64, JsValue> {
     let start = utf16_to_byte(&source, content_start)
         .ok_or_else(|| js_type_error("`openTag.contentStart` is not an index in `source`"))?;
 
-    // The opening tag's start is optional, so a bad value is ignored.
-    let open_start = Reflect::get(open_tag, &"start".into())?
-        .as_f64()
-        .filter(|open| *open >= 0.0 && open.fract() == 0.0 && *open <= content_start as f64);
-
     match scan_content(&source[start..], &name) {
         Ok(length) => Ok(byte_to_utf16(&source, start + length) as f64),
         Err(err) => {
             let error = js_error(&err.message(&name));
-            let offset = match (err.kind, open_start) {
-                (ScanErrorKind::MissingClosingTag, Some(open)) => open,
-                _ => byte_to_utf16(&source, start + err.offset) as f64,
-            };
+            let offset = byte_to_utf16(&source, start + err.offset) as f64;
             Reflect::set(&error, &"offset".into(), &offset.into())?;
             Reflect::set(&error, &"code".into(), &err.kind.code().into())?;
             Err(error)
@@ -68,8 +60,8 @@ pub fn find_end(source: &JsString, open_tag: &JsValue) -> Result<f64, JsValue> {
 /// `offset`. Inserting each `text` at its `offset` in `template` closes every
 /// unclosed element, tag, attribute value, mustache and comment. `start` and
 /// `end` are where the part that was left open starts and ends, and `message`
-/// says what it is. A template that is already complete gives an
-/// empty array. Offsets are UTF-16 code units, as in any JavaScript string.
+/// says what it is. Offsets are UTF-16 code units, as in any JavaScript
+/// string. See [find_repairs] for when to use it.
 #[wasm_bindgen(js_name = findRepairs)]
 pub fn find_repairs_js(template: &JsString) -> Result<Array, JsValue> {
     let template = String::from(template);

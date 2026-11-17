@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use crate::html::{State, Tag, Tokenizer};
+use crate::html::{Mode, State, Tag, Tokenizer};
 
 /// Why the end of the content could not be found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,8 +103,12 @@ pub struct Repair {
 
 /// Finds what a template that is being typed left open, and the text that
 /// would close each part. Inserting every repair, in order, makes the template
-/// readable as far as these repairs go. A template with nothing left open
-/// needs none.
+/// readable as far as these repairs go.
+///
+/// This is for a template that `@glimmer/syntax` rejects. A valid template
+/// can contain text that is read here as left open, such as a `<` on a new
+/// line inside a quoted attribute value, so parse the template first and only
+/// repair it when that fails.
 ///
 /// It closes a tag where a `<` interrupts it, or where a quoted attribute
 /// value is interrupted by a new line and a tag. It closes a mustache where a
@@ -132,65 +136,10 @@ pub struct Repair {
 /// );
 /// ```
 pub fn find_repairs(template: &str) -> Vec<Repair> {
-    let mut scanner = Scanner {
-        src: template.as_bytes(),
-        // No end tag has an empty name, so the scan reads the whole template.
-        tag: b"",
-        html: Tokenizer::repairing(),
-        nested: Vec::new(),
-        recover: true,
-        repairs: Some(Vec::new()),
-        parts: Some(OpenParts::default()),
-    };
+    // No end tag has an empty name, so the scan reads the whole template.
+    let mut scanner = Scanner::new(template.as_bytes(), b"", Mode::Repair);
     let result = scanner.run();
-    let end = template.trim_end().len();
-    let mut repairs = scanner.repairs.take().unwrap_or_default();
-    if let Err(error) = result {
-        let open = &template.as_bytes()[error.offset..];
-        let text = match error.kind {
-            ScanErrorKind::UnclosedMustache => Some(mustache_closing(open)),
-            ScanErrorKind::UnclosedMustacheComment
-                if open.starts_with(b"{{!--") || open.starts_with(b"{{~!--") =>
-            {
-                Some("--}}")
-            }
-            ScanErrorKind::UnclosedMustacheComment => Some("}}"),
-            _ => None,
-        };
-        if let Some(text) = text {
-            repairs.push(Repair {
-                offset: end,
-                text: text.into(),
-                start: error.offset,
-                end,
-                message: error.message(""),
-            });
-        }
-    }
-    let mut parts = scanner.parts.take().unwrap_or_default();
-    // A block's opening mustache that is still open at the end, such as
-    // `{{#if x`, also needs its `{{/if}}`.
-    if let Err(error) = result {
-        if error.kind == ScanErrorKind::UnclosedMustache && scanner.html.in_text() {
-            if let Some(block) = block_at(template.as_bytes(), error.offset) {
-                parts.block(block, error.offset, end);
-            }
-        }
-    }
-    if let Some(repair) = scanner.html.repair(end) {
-        repairs.push(repair);
-        if let Some(tag) = scanner.html.repaired_tag() {
-            parts.tag(&tag, end);
-        }
-    }
-    // The tokenizer's repairs come after the scanner's at the same offset: a
-    // mustache inside a tag closes before the tag does.
-    repairs.extend(scanner.html.repairs.take().unwrap_or_default());
-    // Elements and blocks close last at the same offset, after any tag or
-    // mustache inside them.
-    parts.close_all(end);
-    repairs.extend(parts.repairs);
-    repairs.sort_by_key(|repair| repair.offset);
+    let mut repairs = scanner.finish(result.err());
     for repair in &mut repairs {
         repair.end = repair.start + template[repair.start..repair.end].trim_end().len();
     }
@@ -339,12 +288,26 @@ fn block_at(src: &[u8], open: usize) -> Option<Block> {
     })
 }
 
-// The text that closes the mustache that `open` starts.
-fn mustache_closing(open: &[u8]) -> &'static str {
-    if open.starts_with(b"{{{") {
+// The text that closes the mustache that starts at `open` and was left open
+// at `end`, and where to insert it. A closing brace that was already typed,
+// as in `{{foo}`, is not repeated.
+fn mustache_closing(src: &[u8], open: usize, end: usize) -> (usize, &'static str) {
+    let braces = if src[open..].starts_with(b"{{{") {
         "}}}"
     } else {
         "}}"
+    };
+    let typed_end = open + trim_end(&src[open..end]).len();
+    let typed = src[open + braces.len()..typed_end]
+        .iter()
+        .rev()
+        .take_while(|&&c| c == b'}')
+        .count()
+        .min(braces.len() - 1);
+    if typed == 0 {
+        (end, braces)
+    } else {
+        (typed_end, &braces[typed..])
     }
 }
 
@@ -360,16 +323,7 @@ fn mustache_closing(open: &[u8]) -> &'static str {
 /// assert_eq!(glimmerust::scan_content(src, "template"), Ok(31));
 /// ```
 pub fn scan_content(src: &str, tag: &str) -> Result<usize, ScanError> {
-    let strict = Scanner {
-        src: src.as_bytes(),
-        tag: tag.as_bytes(),
-        html: Tokenizer::new(),
-        nested: Vec::new(),
-        recover: false,
-        repairs: None,
-        parts: None,
-    }
-    .run();
+    let strict = Scanner::new(src.as_bytes(), tag.as_bytes(), Mode::Strict).run();
     let Err(error) = strict else {
         return strict;
     };
@@ -378,29 +332,20 @@ pub fn scan_content(src: &str, tag: &str) -> Result<usize, ScanError> {
     // end in the common cases. Those rules only apply to text that
     // `@glimmer/syntax` would reject, so they never change the end of a
     // template it accepts.
-    let closing = format!("</{tag}").into_bytes();
-    Scanner {
-        src: src.as_bytes(),
-        tag: tag.as_bytes(),
-        html: Tokenizer::recovering(closing),
-        nested: Vec::new(),
-        recover: true,
-        repairs: None,
-        parts: None,
-    }
-    .run()
-    // The strict error is usually the better one: it is where the template
-    // stops being readable. But when the second scan gets past it and still
-    // finds no closing tag, the strict scan only failed because it read on
-    // into the code after the template, and the closing tag is what is
-    // missing.
-    .map_err(|recovered| {
-        if recovered.kind == ScanErrorKind::MissingClosingTag {
-            recovered
-        } else {
-            error
-        }
-    })
+    Scanner::new(src.as_bytes(), tag.as_bytes(), Mode::Recover)
+        .run()
+        // The strict error is usually the better one: it is where the template
+        // stops being readable. But when the second scan gets past it and still
+        // finds no closing tag, the strict scan only failed because it read on
+        // into the code after the template, and the closing tag is what is
+        // missing.
+        .map_err(|recovered| {
+            if recovered.kind == ScanErrorKind::MissingClosingTag {
+                recovered
+            } else {
+                error
+            }
+        })
 }
 
 struct Scanner<'a> {
@@ -410,14 +355,12 @@ struct Scanner<'a> {
     // The offsets of the nested start tags with the content tag's name that
     // are still open.
     nested: Vec<usize>,
-    // Read a template that is being typed. A `<` outside a string ends a
-    // mustache that was left open.
-    recover: bool,
-    // When collecting repairs, the text that would close each mustache that
-    // was left open, and where. See [find_repairs].
-    repairs: Option<Vec<Repair>>,
-    // When collecting repairs, the elements and blocks that are open.
-    parts: Option<OpenParts>,
+    mode: Mode,
+    // When repairing, the text that would close each mustache that was left
+    // open, and where. See [find_repairs].
+    repairs: Vec<Repair>,
+    // When repairing, the elements and blocks that are open.
+    parts: OpenParts,
 }
 
 // What kind of mustache was read, which decides whether it changes the HTML
@@ -438,7 +381,82 @@ enum Next {
     End(usize),
 }
 
-impl Scanner<'_> {
+impl<'a> Scanner<'a> {
+    fn new(src: &'a [u8], tag: &'a [u8], mode: Mode) -> Self {
+        let closing = match mode {
+            Mode::Repair => Vec::new(),
+            _ => [b"</", tag].concat(),
+        };
+        Self {
+            src,
+            tag,
+            html: Tokenizer::new(mode, closing),
+            nested: Vec::new(),
+            mode,
+            repairs: Vec::new(),
+            parts: OpenParts::default(),
+        }
+    }
+
+    // After `run` when repairing, closes whatever is still open at the end of
+    // the template, and returns every repair in the order to insert them.
+    // `error` is the error from `run`.
+    fn finish(mut self, error: Option<ScanError>) -> Vec<Repair> {
+        let src = self.src;
+        let end = trim_end(src).len();
+        let mut repairs = std::mem::take(&mut self.repairs);
+        if let Some(error) = error {
+            let open = &src[error.offset..];
+            let closing = match error.kind {
+                ScanErrorKind::UnclosedMustache => Some(mustache_closing(src, error.offset, end)),
+                ScanErrorKind::UnclosedMustacheComment
+                    if open.starts_with(b"{{!--") || open.starts_with(b"{{~!--") =>
+                {
+                    Some((end, "--}}"))
+                }
+                ScanErrorKind::UnclosedMustacheComment => Some((end, "}}")),
+                _ => None,
+            };
+            if let Some((offset, text)) = closing {
+                repairs.push(Repair {
+                    offset,
+                    text: text.into(),
+                    start: error.offset,
+                    end,
+                    message: error.message(""),
+                });
+            }
+            if error.kind == ScanErrorKind::UnclosedMustache {
+                if self.html.in_text() {
+                    // A block's opening mustache that is still open, such as
+                    // `{{#if x`, also needs its `{{/if}}`.
+                    if let Some(block) = block_at(src, error.offset) {
+                        self.parts.block(block, error.offset, end);
+                    }
+                } else if !self.html.state.is_comment() {
+                    // The mustache is in a tag, as in `<Demo @a={{foo`. It
+                    // changes the HTML state as a closed one does.
+                    self.html.mustache();
+                }
+            }
+        }
+        if let Some(repair) = self.html.repair(src, end) {
+            repairs.push(repair);
+            if let Some(tag) = self.html.repaired_tag() {
+                self.parts.tag(&tag, end);
+            }
+        }
+        // The tokenizer's repairs come after the scanner's at the same offset:
+        // a mustache inside a tag closes before the tag does.
+        repairs.append(&mut self.html.repairs);
+        // Elements and blocks close last at the same offset, after any tag or
+        // mustache inside them.
+        self.parts.close_all(end);
+        repairs.append(&mut self.parts.repairs);
+        repairs.sort_by_key(|repair| repair.offset);
+        repairs
+    }
+
     fn run(&mut self) -> Result<usize, ScanError> {
         let src = self.src;
         let mut pos = 0;
@@ -489,8 +507,8 @@ impl Scanner<'_> {
     fn text(&mut self, start: usize, end: usize) -> Option<usize> {
         let mut pos = start;
         while let Some(tag) = self.html.next_tag(self.src, &mut pos, end) {
-            if let Some(parts) = &mut self.parts {
-                parts.tag(&tag, pos);
+            if self.mode == Mode::Repair {
+                self.parts.tag(&tag, pos);
             }
             if tag.name != self.tag {
                 continue;
@@ -548,11 +566,11 @@ impl Scanner<'_> {
         if kind == Mustache::Value && !self.html.state.is_comment() {
             self.html.mustache();
         }
-        if let Some(parts) = &mut self.parts {
-            if self.html.in_text() {
-                if let Some(block) = block_at(src, open) {
-                    parts.block(block, open, end);
-                }
+        // Handlebars pairs blocks before the HTML is read, so a `{{/if}}` in
+        // an HTML comment still closes its block.
+        if self.mode == Mode::Repair && (self.html.in_text() || self.html.state.is_comment()) {
+            if let Some(block) = block_at(src, open) {
+                self.parts.block(block, open, end);
             }
         }
         Ok(Next::Continue(end))
@@ -576,19 +594,29 @@ impl Scanner<'_> {
                 b'}' if rest.starts_with(b"}}}}") => return Ok((i + 4, true)),
                 b'}' if rest.starts_with(b"}~}}") => return Ok((i + 4, false)),
                 b'}' if rest.starts_with(b"}}}") => return Ok((i + 3, false)),
-                b'}' if rest.starts_with(b"}}") => return Ok((i + 2, false)),
+                b'}' if rest.starts_with(b"}}") => {
+                    // `{{{foo}}` is missing its last brace.
+                    if self.mode == Mode::Repair && src[open..].starts_with(b"{{{") {
+                        self.repairs.push(Repair {
+                            offset: i + 2,
+                            text: "}".into(),
+                            start: open,
+                            end: i + 2,
+                            message: "This mustache is not closed".into(),
+                        });
+                    }
+                    return Ok((i + 2, false));
+                }
                 b'~' if rest.starts_with(b"~}}") => return Ok((i + 3, false)),
-                b'<' if self.recover => return Ok((self.close_mustache(open, i), false)),
+                b'<' if self.mode != Mode::Strict => {
+                    return Ok((self.close_mustache(open, i), false))
+                }
                 // A `>` is only valid as the partial sigil, as in
                 // `{{>name}}`. Anywhere else it ends a mustache that was left
                 // open in a tag, such as `<Demo @name={{@name />`, together
                 // with a `/` just before it.
-                b'>' if self.recover && i != tokens_start => {
-                    let end = if i > tokens_start && src[i - 1] == b'/' {
-                        i - 1
-                    } else {
-                        i
-                    };
+                b'>' if self.mode != Mode::Strict && i != tokens_start => {
+                    let end = if src[i - 1] == b'/' { i - 1 } else { i };
                     return Ok((self.close_mustache(open, end), false));
                 }
                 _ => i += 1,
@@ -598,13 +626,13 @@ impl Scanner<'_> {
     }
 
     // Ends the mustache at `open`, which was left open, at `end`. When
-    // collecting repairs, records the text that closes it there. Returns
-    // `end`.
+    // repairing, records the text that closes it. Returns `end`.
     fn close_mustache(&mut self, open: usize, end: usize) -> usize {
-        if let Some(repairs) = &mut self.repairs {
-            repairs.push(Repair {
-                offset: end,
-                text: mustache_closing(&self.src[open..]).into(),
+        if self.mode == Mode::Repair {
+            let (offset, text) = mustache_closing(self.src, open, end);
+            self.repairs.push(Repair {
+                offset,
+                text: text.into(),
                 start: open,
                 end,
                 message: "This mustache is not closed".into(),
@@ -613,29 +641,35 @@ impl Scanner<'_> {
         end
     }
 
-    // When collecting repairs, closes a string in a mustache that was left
-    // open at the end of its line, and returns where to carry on. Otherwise
-    // returns `None`.
+    // Ends a string in a mustache that was left open, at the end of its line
+    // or at a `<`, without the whitespace before that. When repairing,
+    // records the quote that closes it. Returns where to carry on, or `None`
+    // when reading strictly.
     fn repair_quote(&mut self, quote: usize, close: u8) -> Option<usize> {
-        let repairs = self.repairs.as_mut()?;
+        if self.mode == Mode::Strict {
+            return None;
+        }
         let src = self.src;
         let line_end = src[quote..]
             .iter()
             .position(|&c| c == b'\n' || c == b'<')
             .map_or(src.len(), |i| quote + i);
-        let text = match close {
-            b'"' => "\"",
-            b'\'' => "'",
-            _ => "]",
-        };
-        repairs.push(Repair {
-            offset: line_end,
-            text: text.into(),
-            start: quote,
-            end: line_end,
-            message: "This string is not closed".into(),
-        });
-        Some(line_end)
+        let end = quote + trim_end(&src[quote..line_end]).len();
+        if self.mode == Mode::Repair {
+            let text = match close {
+                b'"' => "\"",
+                b'\'' => "'",
+                _ => "]",
+            };
+            self.repairs.push(Repair {
+                offset: end,
+                text: text.into(),
+                start: quote,
+                end,
+                message: "This string is not closed".into(),
+            });
+        }
+        Some(end)
     }
 
     // Reads `{{{{name}}}} ... {{{{/name}}}}`.
@@ -726,6 +760,14 @@ fn backslashes_before(src: &[u8], i: usize, from: usize) -> usize {
     } else {
         0
     }
+}
+
+fn trim_end(src: &[u8]) -> &[u8] {
+    let end = src
+        .iter()
+        .rposition(|c| !c.is_ascii_whitespace())
+        .map_or(0, |i| i + 1);
+    &src[..end]
 }
 
 fn trim_start(src: &[u8]) -> &[u8] {

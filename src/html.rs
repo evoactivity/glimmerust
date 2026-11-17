@@ -8,6 +8,19 @@
 
 use crate::scan::Repair;
 
+/// How to read a template.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// The way `@glimmer/syntax` reads it.
+    Strict,
+    /// As a template that is being typed, which can have a tag, an attribute
+    /// value or a mustache left open. See the README for the rules.
+    Recover,
+    /// Like `Recover`, and the text that would close each part that was left
+    /// open is recorded.
+    Repair,
+}
+
 /// A state of the HTML tokenizer. The names match `simple-html-tokenizer`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum State {
@@ -72,11 +85,13 @@ pub(crate) struct Tokenizer {
     pub comment_start: usize,
     /// The offset of the quote of the attribute value being read.
     pub quote_start: usize,
-    /// Read a template that is being typed. See [Tokenizer::recovering].
-    recover: Option<Vec<u8>>,
-    /// When collecting repairs, the text that would close each tag that was
-    /// left open, and where. See [Tokenizer::repairing].
-    pub repairs: Option<Vec<Repair>>,
+    mode: Mode,
+    // The content tag's closing tag without its `>`, such as `</template`.
+    // Empty when repairing, which reads a template and not a content tag.
+    closing: Vec<u8>,
+    /// When repairing, the text that would close each tag that was left open,
+    /// and where.
+    pub repairs: Vec<Repair>,
 }
 
 // `simple-html-tokenizer` replaces `\r\n` and `\r` with `\n` before reading,
@@ -86,36 +101,30 @@ fn is_space(c: u8) -> bool {
 }
 
 impl Tokenizer {
-    pub(crate) fn new() -> Self {
+    /// `closing` is the content tag's closing tag without its `>`, such as
+    /// `</template`. It is empty when repairing.
+    pub(crate) fn new(mode: Mode, closing: Vec<u8>) -> Self {
         Self {
             state: State::BeforeData,
             tag_name_buffer: Vec::new(),
             tag: None,
             comment_start: 0,
             quote_start: 0,
-            recover: None,
-            repairs: None,
-        }
-    }
-
-    /// Like [Tokenizer::recovering], but a quoted attribute value is ended by
-    /// a new line followed by any tag, and the text that would close each tag
-    /// that was left open is recorded in `repairs`.
-    pub(crate) fn repairing() -> Self {
-        Self {
-            recover: Some(b"<".to_vec()),
-            repairs: Some(Vec::new()),
-            ..Self::new()
+            mode,
+            closing,
+            repairs: Vec::new(),
         }
     }
 
     /// The repair that closes the tag or comment being read, if any, with its
     /// text inserted at `offset`. A start tag is closed as self-closing, so it
     /// needs no end tag.
-    pub(crate) fn repair(&self, offset: usize) -> Option<Repair> {
-        let text = self.closing_text()?;
+    pub(crate) fn repair(&self, src: &[u8], offset: usize) -> Option<Repair> {
+        let text = self.closing_text(src, offset)?;
         let tag = self.tag.as_ref();
-        let (start, message) = if self.state.is_comment() {
+        let (start, message) = if self.state == State::MarkupDeclarationOpen {
+            (tag?.start, "This HTML comment is not closed".to_string())
+        } else if self.state.is_comment() {
             (
                 self.comment_start,
                 "This HTML comment is not closed".to_string(),
@@ -148,7 +157,7 @@ impl Tokenizer {
     /// The tag being read, as it is once [Tokenizer::repair] closes it. A
     /// start tag is closed as self-closing. Returns `None` in a comment.
     pub(crate) fn repaired_tag(&self) -> Option<Tag> {
-        if self.state.is_comment() {
+        if self.state.is_comment() || self.state == State::MarkupDeclarationOpen {
             return None;
         }
         let tag = self.tag.as_ref()?;
@@ -160,8 +169,10 @@ impl Tokenizer {
         })
     }
 
-    // The text that would close the tag or comment being read, if any.
-    fn closing_text(&self) -> Option<&'static str> {
+    // The text that would close the tag or comment being read, if any, when
+    // it is inserted at `offset`. The dashes of a comment that were already
+    // typed are not repeated.
+    fn closing_text(&self, src: &[u8], offset: usize) -> Option<&'static str> {
         let end_tag = self.tag.as_ref().is_some_and(|tag| tag.is_end);
         Some(match self.state {
             State::AttributeValueDoubleQuoted if end_tag => "\">",
@@ -187,25 +198,14 @@ impl Tokenizer {
             | State::AfterAttributeName
             | State::AttributeValueUnquoted
             | State::AfterAttributeValueQuoted => "/>",
-            state if state.is_comment() => "-->",
+            // `<!` or `<!-`, which becomes an empty comment.
+            State::MarkupDeclarationOpen if src[..offset].ends_with(b"-") => "--->",
+            State::MarkupDeclarationOpen => "---->",
+            State::CommentStartDash | State::CommentEndDash => "->",
+            State::CommentEnd => ">",
+            State::CommentStart | State::Comment => "-->",
             _ => return None,
         })
-    }
-
-    /// Reads a template that is being typed, which can have a tag or an
-    /// attribute value left open. `closing` is the content tag's closing tag
-    /// without its `>`, such as `</template`.
-    ///
-    /// - A `<` inside an opening or closing tag, outside quotes, ends that tag
-    ///   without reading it. `@glimmer/syntax` rejects a `<` there, so this
-    ///   changes nothing for a template it accepts.
-    /// - In a quoted attribute value, a new line followed by `closing` ends
-    ///   the tag without reading it.
-    pub(crate) fn recovering(closing: Vec<u8>) -> Self {
-        Self {
-            recover: Some(closing),
-            ..Self::new()
-        }
     }
 
     /// Whether text is being read, outside any tag or comment.
@@ -236,10 +236,21 @@ impl Tokenizer {
         self.tag_name_buffer.clear();
     }
 
-    // When recovering, whether the text at `i` ends the tag being read.
+    // Whether the text at `i` ends the tag being read, which was left open.
     // Returns where to carry on reading.
+    //
+    // - A `<` inside a tag, outside quotes, ends the tag. `@glimmer/syntax`
+    //   rejects a `<` there, so this changes nothing for a template it
+    //   accepts.
+    // - In a quoted attribute value, a new line followed by the content tag's
+    //   closing tag ends the tag. When repairing, any tag after a new line
+    //   does.
     fn recovery_point(&self, src: &[u8], i: usize, end: usize) -> Option<usize> {
-        let closing = self.recover.as_ref()?;
+        let closing: &[u8] = match self.mode {
+            Mode::Strict => return None,
+            Mode::Recover => &self.closing,
+            Mode::Repair => b"<",
+        };
         let c = src[i];
         if c == b'<' && self.in_tag() {
             return Some(i);
@@ -272,9 +283,9 @@ impl Tokenizer {
             let c = src[i];
             if let Some(next) = self.recovery_point(src, i, end) {
                 let mut repaired = None;
-                if let Some(repair) = self.repair(i) {
-                    if let Some(repairs) = &mut self.repairs {
-                        repairs.push(repair);
+                if self.mode == Mode::Repair {
+                    if let Some(repair) = self.repair(src, i) {
+                        self.repairs.push(repair);
                         repaired = self.repaired_tag();
                     }
                 }

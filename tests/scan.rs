@@ -287,8 +287,10 @@ mod errors {
 
     #[test]
     fn unclosed_mustache() {
+        // The string is not closed, so it runs to the end, and nothing
+        // after it ends the mustache.
         assert_eq!(
-            scan_error("a{{t \"x}}</template>"),
+            scan_error("a{{t \"x}}"),
             ScanError {
                 kind: ScanErrorKind::UnclosedMustache,
                 offset: 1
@@ -417,6 +419,12 @@ mod recovery {
         // the next template, whose `{{@name />` fails the strict scan.
         let src = "{{this.x}}\n}\nconst Row = <template>\n  <Demo @name={{@name />\n</template>;\n";
         assert_eq!(scan_error(src).kind, ScanErrorKind::MissingClosingTag);
+    }
+
+    #[test]
+    fn a_string_left_open_in_a_mustache_ends_at_the_end_of_its_line() {
+        assert_content("{{foo \"bar\n");
+        assert_content("a{{t \"x}}");
     }
 
     #[test]

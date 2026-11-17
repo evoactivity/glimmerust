@@ -38,7 +38,7 @@ was left open and where it starts.
 An editor sees templates while they are being typed, with a tag, an attribute
 value or a mustache left open, such as `<Demo @foo="x" @na`. Read strictly,
 the `</template>` that follows is then part of that tag. When the strict scan
-cannot find the end, the scanner tries again with four more rules:
+cannot find the end, the scanner tries again with five more rules:
 
 - A `<` inside a tag, outside quotes, ends the tag.
 - In a quoted attribute value, a new line followed by the closing tag ends the
@@ -47,6 +47,8 @@ cannot find the end, the scanner tries again with four more rules:
 - A `>` inside a mustache, outside a string, ends the mustache, together with
   a `/` just before it, as in `<Demo @name={{@name />`. A `>` straight after
   the `{{` is a partial, as in `{{>name}}`, so it does not end it.
+- A string in a mustache that has no closing quote ends at the end of its
+  line, or at a `<`.
 
 `@glimmer/syntax` rejects a `<` in those places, and the second rule only
 applies when the strict scan has failed, so these rules never change the end
@@ -78,14 +80,22 @@ assert_eq!(
 );
 ```
 
-It uses the same three rules as the recovery scan to find where a part ends,
-and then closes it:
+It is for a template that `@glimmer/syntax` rejects. It does not first check
+that the template is broken, so parse the template first and only repair it
+when that fails. A valid template can contain text that these rules read as
+left open, such as a `<` on a new line inside a quoted attribute value.
+
+It uses the rules of the recovery scan to find where a part ends, except that
+any tag after a new line ends a quoted attribute value. Then it closes the
+part:
 
 - A tag gets `/>`, or `>` for an end tag. An unclosed attribute value is
   closed with its quote first.
-- A mustache gets `}}`, or `}}}` for a triple mustache. An unclosed string in
-  a mustache is closed with its quote at the end of its line.
-- A comment gets `--}}`, `}}` or `-->`.
+- A mustache gets `}}`, or `}}}` for a triple mustache. A closing brace that
+  was already typed is not repeated, so `{{foo}` gets one `}`. An unclosed
+  string in a mustache is closed with its quote at the end of its line.
+- A comment gets `--}}`, `}}` or `-->`. An HTML comment keeps the dashes that
+  were already typed, so `<!-- a -` gets `->` and `<!` gets `---->`.
 - An element whose end tag is missing, such as `<p>`, gets its end tag. It
   goes just before the end tag of an element that contains it, such as
   `</div>` in `<div><p></div>`, or else at the end of the template. A void
@@ -96,8 +106,13 @@ and then closes it:
   blocks to nest inside each other, so an end tag closes the blocks inside its
   element first, and a `{{/name}}` closes the elements inside its block first.
 
-A part that is still open at the end of the template is closed there. A
-complete template gives no repairs.
+A part that is still open at the end of the template is closed there.
+
+Some templates cannot be repaired by inserting text, because what was typed
+so far is not valid even once it is closed. Examples are an empty mustache
+`{{`, a path that ends in a dot such as `{{this.`, a `<` with no tag name, and
+an end tag that is being typed such as `</di`. The repairs still close them,
+and `@glimmer/syntax` then reports what is wrong.
 
 Each repair also has a `start` and an `end`, where the part that was left open
 starts and ends, and a `message` that says what it is. For an element, the
@@ -118,14 +133,13 @@ import { findEnd } from "glimmerust";
 const p = new Preprocessor({ parser: { tags: ["template"], findEnd } });
 ```
 
-`openTag` is `{ name, contentStart, start? }`. It returns the index of the `<` of the
+`openTag` is `{ name, contentStart }`. It returns the index of the `<` of the
 closing tag. Indexes are UTF-16 code units, as in any JavaScript string. When
 the end cannot be found, it throws an `Error` with an `offset`, the index where
-the part that was left open starts. When the closing tag itself is missing,
-the part left open is the whole content tag, so the offset is that of its
-opening tag, `openTag.start`, which content-tag passes. Without `start` it is
-the end of `source`. The error also has a `code` that says what was left open,
-such as `"missing-closing-tag"` or `"unclosed-mustache"`.
+the part that was left open starts, and a `code` that says what was left open,
+such as `"unclosed-mustache"`. When the closing tag itself is missing, the
+`code` is `"missing-closing-tag"` and the `offset` is the end of `source`.
+content-tag reports that error on the opening tag.
 
 It also exports `findRepairs(template)`, which returns `find_repairs` as an
 array of `{ offset, text, start, end, message }`, with offsets in UTF-16 code
@@ -177,11 +191,16 @@ cover it, because its fragments do not contain a bare `<`.
 ## Tests
 
 - `cargo test` runs the Rust tests for each construct the scanner reads.
-- `pnpm test` runs the JavaScript tests, and a test that compares `findEnd`
-  with `@glimmer/syntax`. It builds 4000 templates from fragments, many of
-  which hide a `</template>`. For each one that `@glimmer/syntax` accepts as a
-  whole template, the first `</template>` before which the content is a whole
-  template must be where `findEnd` says the content ends.
+- `pnpm test` runs the JavaScript tests, and two tests that compare with
+  `@glimmer/syntax`.
+  - One builds 4000 templates from fragments, many of which hide a
+    `</template>`. For each one that `@glimmer/syntax` accepts as a whole
+    template, the first `</template>` before which the content is a whole
+    template must be where `findEnd` says the content ends.
+  - The other cuts generated templates off at every position. Each cut off
+    template that `@glimmer/syntax` rejects must be accepted once the repairs
+    from `findRepairs` are inserted. It skips the cuts that inserting text
+    cannot repair.
 
 ## Planned
 

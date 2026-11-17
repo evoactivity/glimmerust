@@ -86,7 +86,7 @@ describe("findEnd", function () {
     }
   });
 
-  it("puts a missing closing tag on the opening tag when its start is given", function () {
+  it("gives a missing closing tag its own code", function () {
     const source = [
       "class Demo {",
       "  <template>{{this.args.name}}",
@@ -95,14 +95,12 @@ describe("findEnd", function () {
       '  <table><template id="row"><tr></tr></template></table>',
       "</template>;",
     ].join("\n");
-    const start = source.indexOf("<template>");
-    const contentStart = start + "<template>".length;
+    const contentStart = source.indexOf("<template>") + "<template>".length;
     try {
-      findEnd(source, { name: "template", start, contentStart });
+      findEnd(source, { name: "template", contentStart });
       expect.fail("findEnd should throw");
     } catch (err) {
       expect(err.message).to.equal("The closing `</template>` tag is missing");
-      expect(err.offset).to.equal(start);
       expect(err.code).to.equal("missing-closing-tag");
     }
   });

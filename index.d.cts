@@ -8,8 +8,6 @@ interface OpenTag {
   name: string;
   /** The index just after the opening tag, where the content starts. */
   contentStart: number;
-  /** The index of the `<` of the opening tag. */
-  start?: number;
 }
 
 /**
@@ -21,12 +19,11 @@ interface OpenTag {
  *
  * When the end cannot be found, throws an `Error` with an `offset`: the index
  * where the part that was left open starts. When the closing tag itself is
- * missing, that is the opening tag at `openTag.start`, or the end of `source`
- * when `start` is not given.
+ * missing, that is the end of `source`.
  *
  * The error also has a `code` that says what was left open, such as
  * `"missing-closing-tag"` or `"unclosed-mustache"`. content-tag reports a
- * `"missing-closing-tag"` on the opening tag.
+ * `"missing-closing-tag"` on the opening tag, whatever its `offset`.
  */
 export function findEnd(source: string, openTag: OpenTag): number;
 
@@ -52,8 +49,11 @@ interface Repair {
  * being typed, such as `<Demo @na` or `{{this.na`.
  *
  * Inserting each `text` at its `offset` closes every unclosed element, tag,
- * attribute value, mustache and comment. The repairs are sorted by `offset`, and a
- * complete template gives none. Offsets are UTF-16 code units, as in any
- * JavaScript string.
+ * attribute value, mustache and comment. The repairs are sorted by `offset`.
+ * Offsets are UTF-16 code units, as in any JavaScript string.
+ *
+ * This is for a template that `@glimmer/syntax` rejects. A valid template can
+ * contain text that is read here as left open, so parse the template first
+ * and only repair it when that fails.
  */
 export function findRepairs(template: string): Repair[];
