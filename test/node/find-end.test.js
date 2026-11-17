@@ -17,12 +17,18 @@ describe("findEnd", function () {
     expect(contentOf("<p>hi</p>")).to.equal("<p>hi</p>");
   });
 
-  it("skips closing tags in comments, strings and attribute values", function () {
+  it("ends at a closing tag in a quoted attribute value", function () {
+    expect(contentOf('<div title="</template>"></div>a')).to.equal(
+      '<div title="',
+    );
+  });
+
+  it("skips closing tags in comments and strings", function () {
     for (const template of [
       "{{!-- </template> --}}a",
       "{{! </template> }}a",
       '{{t "</template>"}}a',
-      '<div title="</template>"></div>a',
+      '<div title={{"</template>"}}></div>a',
       "<!-- </template> -->a",
       "<style></template></style>a",
     ]) {

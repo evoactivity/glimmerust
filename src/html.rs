@@ -239,39 +239,51 @@ impl Tokenizer {
     // Whether the text at `i` ends the tag being read, which was left open.
     // Returns where to carry on reading.
     //
-    // - A `<` inside a tag, outside quotes, ends the tag. `@glimmer/syntax`
-    //   rejects a `<` there, so this changes nothing for a template it
-    //   accepts.
-    // - In a quoted attribute value, a new line followed by the content tag's
-    //   closing tag ends the tag. When repairing, any tag after a new line
-    //   does.
+    // - In a quoted attribute value, the content tag's closing tag ends the
+    //   tag. This applies when reading strictly too, so the end of a content
+    //   tag does not depend on the code that follows it.
+    // - When recovering or repairing, a `<` inside a tag, outside quotes, ends
+    //   the tag. `@glimmer/syntax` rejects a `<` there, so this changes
+    //   nothing for a template it accepts.
+    // - When repairing, any tag after a new line ends a quoted attribute
+    //   value.
     fn recovery_point(&self, src: &[u8], i: usize, end: usize) -> Option<usize> {
-        let closing: &[u8] = match self.mode {
-            Mode::Strict => return None,
-            Mode::Recover => &self.closing,
-            Mode::Repair => b"<",
-        };
         let c = src[i];
+        let quoted = matches!(
+            self.state,
+            State::AttributeValueDoubleQuoted | State::AttributeValueSingleQuoted
+        );
+        if quoted && c == b'<' && self.is_closing_tag(&src[i..end]) {
+            return Some(i);
+        }
+        if self.mode == Mode::Strict {
+            return None;
+        }
         if c == b'<' && self.in_tag() {
             return Some(i);
         }
-        if c == b'\n'
-            && matches!(
-                self.state,
-                State::AttributeValueDoubleQuoted | State::AttributeValueSingleQuoted
-            )
-        {
+        if self.mode == Mode::Repair && quoted && c == b'\n' {
             let next = i
                 + 1
                 + src[i + 1..end]
                     .iter()
                     .take_while(|&&c| c == b' ' || c == b'\t')
                     .count();
-            if src[next..end].starts_with(closing) {
+            if src[next..end].starts_with(b"<") {
                 return Some(next);
             }
         }
         None
+    }
+
+    // Whether `rest` starts with the content tag's closing tag, such as
+    // `</template>`.
+    fn is_closing_tag(&self, rest: &[u8]) -> bool {
+        !self.closing.is_empty()
+            && rest.starts_with(&self.closing)
+            && rest
+                .get(self.closing.len())
+                .is_some_and(|&c| c == b'>' || c == b'/' || is_space(c))
     }
 
     /// Reads `src` from `*pos` up to `end`, which is the end of the current

@@ -47,7 +47,7 @@ const fragments = [
   "{{!-- <template> --}}",
   "{{! a comment }}",
   "<!-- </template> -->",
-  '<div title="</template>"></div>',
+  '<div title="a </b> c"></div>',
   "<div title='a > b'></div>",
   "<style>p { color: red } </template></style>",
   '<script>"</template>"</script>',

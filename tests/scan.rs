@@ -182,9 +182,38 @@ mod html {
     use super::*;
 
     #[test]
-    fn closing_tag_in_quoted_attribute_values() {
-        assert_content("<div title=\"</template>\"></div>");
-        assert_content("<div title='</template>'></div>");
+    fn closing_tag_in_a_quoted_attribute_value_ends_the_content() {
+        // The quote may have been left open while typing, and the code after
+        // the content tag cannot tell us, so the content ends here.
+        for src in [
+            "<div title=\"</template>\"></div></template>",
+            "<div title='</template>'></div></template>",
+            "<div title=\"a\n</template>\"></div></template>",
+            "<div title=\"</template >\"></div></template>",
+        ] {
+            assert_eq!(
+                scan_content(src, "template"),
+                Ok(src.find("</template").unwrap())
+            );
+        }
+    }
+
+    #[test]
+    fn a_longer_name_in_a_quoted_attribute_value_does_not_end_the_content() {
+        assert_content("<div title=\"</templates>\"></div>");
+        assert_content("<div title=\"</template\"></div>");
+    }
+
+    #[test]
+    fn a_closing_tag_in_a_mustache_in_an_attribute_value_does_not_end_the_content() {
+        assert_content("<div title=\"{{t '</template>'}}\"></div>");
+    }
+
+    #[test]
+    fn an_open_attribute_value_does_not_read_into_a_later_content_tag() {
+        let src =
+            "<Demo @a=\"x\n</template>\nconst s = \"y\";\nexport const B = <template>hi</template>";
+        assert_eq!(scan_content(src, "template"), Ok(12));
     }
 
     #[test]
@@ -324,7 +353,7 @@ mod errors {
     #[test]
     fn unclosed_attribute_value() {
         assert_eq!(
-            scan_error("<div title=\"</template>"),
+            scan_error("<div title=\"x"),
             ScanError {
                 kind: ScanErrorKind::UnclosedAttributeValue,
                 offset: 11
@@ -404,13 +433,6 @@ mod recovery {
     #[test]
     fn unclosed_nested_template_tag_is_not_counted() {
         assert_content("<template id=\"row\"\n");
-    }
-
-    #[test]
-    fn a_valid_template_is_read_strictly() {
-        // A new line and `</template>` inside a quoted attribute value is
-        // valid, so the content runs on to the real closing tag.
-        assert_content("<div title=\"a\n</template>\"></div>");
     }
 
     #[test]

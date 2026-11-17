@@ -22,7 +22,6 @@ tag in any of these places does not end the content:
 - a mustache's strings and escaped names, such as `{{t "</template>"}}`
 - a comment, such as `{{!-- </template> --}}` or `{{! </template> }}`
 - an HTML comment, such as `<!-- </template> -->`
-- a quoted attribute value, such as `title="</template>"`
 - a `<style>`, `<script>` or `<title>` element
 - a nested element with the same name, such as `<template id="row">`
 
@@ -30,19 +29,25 @@ A self-closing element such as `<template />` is not counted as nested. Tag
 names are case-sensitive, so `<Template>` is a component, not a nested
 `<template>`.
 
+It differs from `@glimmer/syntax` in one place. A closing tag in a quoted
+attribute value, such as `title="</template>"`, ends the content. A quote is
+often left open while a template is being typed, and the scanner cannot tell
+that from a value that contains the closing tag. If it read on, an open quote
+would run to the next quote in the file, which can be in the code after the
+content tag or in a later content tag. To put the closing tag in an attribute
+value, write it in a mustache, as in `title={{"</template>"}}`.
+
 When the end cannot be found, it returns a `ScanError` that says which part
 was left open and where it starts.
 
 ### Templates that are being typed
 
-An editor sees templates while they are being typed, with a tag, an attribute
-value or a mustache left open, such as `<Demo @foo="x" @na`. Read strictly,
-the `</template>` that follows is then part of that tag. When the strict scan
-cannot find the end, the scanner tries again with five more rules:
+An editor sees templates while they are being typed, with a tag or a mustache
+left open, such as `<Demo @foo="x" @na`. Read strictly, the `</template>` that
+follows is then part of that tag. When the strict scan cannot find the end,
+the scanner tries again with four more rules:
 
 - A `<` inside a tag, outside quotes, ends the tag.
-- In a quoted attribute value, a new line followed by the closing tag ends the
-  tag.
 - A `<` inside a mustache, outside a string, ends the mustache.
 - A `>` inside a mustache, outside a string, ends the mustache, together with
   a `/` just before it, as in `<Demo @name={{@name />`. A `>` straight after
@@ -50,9 +55,9 @@ cannot find the end, the scanner tries again with five more rules:
 - A string in a mustache that has no closing quote ends at the end of its
   line, or at a `<`.
 
-`@glimmer/syntax` rejects a `<` in those places, and the second rule only
-applies when the strict scan has failed, so these rules never change the end
-of a template that the strict scan can read. When the second scan also fails,
+These rules only apply when the strict scan has failed, so they never change
+the end of a template that the strict scan can read. When the second scan
+also fails,
 the error from the strict scan is returned, unless the second scan read to the
 end without finding the closing tag. Then the closing tag is what is missing,
 and the strict scan only failed on the code that follows the template, so the
@@ -161,8 +166,8 @@ Handlebars lexer and grammar is the same as the upstream
   comment or a raw block, which is read in full, unless a backslash escapes
   it.
 - `src/html.rs` follows the states of `simple-html-tokenizer` for the text in
-  between. A mustache inside a tag changes the HTML state the way it does in
-  `@glimmer/syntax`.
+  between, except for a closing tag in a quoted attribute value. A mustache
+  inside a tag changes the HTML state the way it does in `@glimmer/syntax`.
 
 Existing Rust HTML tokenizers such as `html5ever` and `html5gum` follow the
 HTML standard instead. They lowercase tag names, which loses the difference
