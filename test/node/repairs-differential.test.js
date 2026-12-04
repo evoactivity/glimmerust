@@ -65,11 +65,8 @@ const cannotRepair = [
   /\{\{[^}]*[.=]$/,
   // Block params that are not finished, such as `as |item`.
   /\bas(\s+\|[^|}]*)?$/,
-  // A tag with no name yet, or an end tag that is being typed.
-  /<$/,
-  /<\/[^>]*$/,
-  // A closing mustache that is being typed, such as `{{/ea`.
-  /\{\{~?\/[^}]*$/,
+  // A tag or an end tag with no name yet.
+  /<\/?$/,
   // A hash pair followed by a name with no `=` yet, such as `a=1 b`.
   /\{\{[^}]*=\S+\s+[^\s=}"']+$/,
 ];

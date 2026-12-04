@@ -104,8 +104,13 @@ part:
 - An element whose end tag is missing, such as `<p>`, gets its end tag. It
   goes just before the end tag of an element that contains it, such as
   `</div>` in `<div><p></div>`, or else at the end of the template. A void
-  element such as `<br>` needs no end tag. An end tag that matches no open
-  element cannot be fixed by inserting text, so it is left as it is.
+  element such as `<br>` needs no end tag.
+- An end tag with no element to close, such as a `</p>` with no `<p>` before
+  it, is turned into a comment. It gets two repairs with the same `start`,
+  `end` and `message`, which insert `<!--` before it and `-->` after it. A
+  `{{/name}}` with no block to close gets `{{!--` and `--}}` in the same way.
+  This also covers an end tag or a `{{/name}}` that is still being typed, such
+  as `</di`.
 - A block whose `{{/name}}` is missing, such as `{{#if x}}`, gets it, in the
   same way as an element gets its end tag. Glimmer requires elements and
   blocks to nest inside each other, so an end tag closes the blocks inside its
@@ -115,8 +120,8 @@ A part that is still open at the end of the template is closed there.
 
 Some templates cannot be repaired by inserting text, because what was typed
 so far is not valid even once it is closed. Examples are an empty mustache
-`{{`, a path that ends in a dot such as `{{this.`, a `<` with no tag name, and
-an end tag that is being typed such as `</di`. The repairs still close them,
+`{{`, a path that ends in a dot such as `{{this.`, and a `<` or `</` with no
+tag name. The repairs still close them,
 and `@glimmer/syntax` then reports what is wrong.
 
 Each repair also has a `start` and an `end`, where the part that was left open

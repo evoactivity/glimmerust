@@ -122,6 +122,11 @@ pub struct Repair {
 /// template. A void element such as `<br>` needs no end tag. A block whose
 /// `{{/name}}` is missing, such as `{{#if x}}`, is closed in the same way.
 ///
+/// An end tag with no element to close, such as a `</p>` with no `<p>` before
+/// it, is turned into a comment. It gets two repairs with the same `start`,
+/// `end` and `message`: `<!--` before it and `-->` after it. A `{{/name}}`
+/// with no block to close gets `{{!--` and `--}}`.
+///
 /// ```
 /// let repairs = glimmerust::find_repairs("<Demo @na\n<p>more</p>");
 /// assert_eq!(
@@ -192,7 +197,7 @@ impl OpenParts {
             }
             return;
         }
-        self.close(PartKind::Element, &tag.name, tag.start);
+        self.close(PartKind::Element, &tag.name, tag.start, end);
     }
 
     // Records a mustache from `start` to `end` that opens or closes a block.
@@ -204,20 +209,45 @@ impl OpenParts {
                 start,
                 end,
             }),
-            Block::Close(name) => self.close(PartKind::Block, &name, start),
+            Block::Close(name) => self.close(PartKind::Block, &name, start, end),
         }
     }
 
-    // Closes the open part with this kind and name that is nearest the top,
-    // where its end tag or `{{/name}}` starts at `offset`. The parts above it
-    // are closed first. One that matches no open part cannot be repaired by
-    // inserting text, so it is left for `@glimmer/syntax` to report.
-    fn close(&mut self, kind: PartKind, name: &[u8], offset: usize) {
+    // Closes the open part with this kind and name that is nearest the top.
+    // Its end tag or `{{/name}}` is from `offset` to `end`. The parts above it
+    // are closed first.
+    //
+    // One that matches no open part is turned into a comment, by inserting
+    // the start of a comment before it and the end of one after it. Nothing
+    // that is inserted could make it close something.
+    fn close(&mut self, kind: PartKind, name: &[u8], offset: usize, end: usize) {
         let Some(index) = self
             .open
             .iter()
             .rposition(|open| open.kind == kind && open.name == name)
         else {
+            let name = String::from_utf8_lossy(name);
+            let (open, close, message) = match kind {
+                PartKind::Element => (
+                    "<!--",
+                    "-->",
+                    format!("The `{name}` end tag has no element to close"),
+                ),
+                PartKind::Block => (
+                    "{{!--",
+                    "--}}",
+                    format!("The `{{{{/{name}}}}}` mustache has no block to close"),
+                ),
+            };
+            for (at, text) in [(offset, open), (end, close)] {
+                self.repairs.push(Repair {
+                    offset: at,
+                    text: text.into(),
+                    start: offset,
+                    end,
+                    message: message.clone(),
+                });
+            }
             return;
         };
         self.close_above(index + 1, offset);

@@ -177,8 +177,38 @@ fn an_end_tag_being_typed_closes_its_element() {
 }
 
 #[test]
-fn an_end_tag_that_matches_nothing_is_left_alone() {
-    assert_eq!(find_repairs("<p>a</p></span>"), []);
+fn an_end_tag_with_no_element_to_close_becomes_a_comment() {
+    assert_eq!(repaired("<p>a</p></span>"), "<p>a</p><!--</span>-->");
+    assert_eq!(
+        repaired("a\n</Demo>\n<p>b</p>"),
+        "a\n<!--</Demo>-->\n<p>b</p>"
+    );
+    // The element that is open stays open until its own end tag.
+    assert_eq!(
+        repaired("<div></span>a</div>"),
+        "<div><!--</span>-->a</div>"
+    );
+    // An end tag that is still being typed.
+    assert_eq!(repaired("<div>a</di"), "<div>a<!--</di>--></div>");
+}
+
+#[test]
+fn the_error_for_an_end_tag_with_no_element_covers_the_end_tag() {
+    let template = "a </Demo> b";
+    let repairs = find_repairs(template);
+    assert_eq!(repairs.len(), 2);
+    for repair in &repairs {
+        assert_eq!(&template[repair.start..repair.end], "</Demo>");
+        assert_eq!(repair.message, "The `Demo` end tag has no element to close");
+    }
+}
+
+#[test]
+fn an_end_tag_with_no_element_does_not_stop_other_repairs() {
+    assert_eq!(
+        repaired("{{#if 1}}\n</Demo>\n<Demo @name={{@name />\n<p>\n<p>after</p>\n"),
+        "{{#if 1}}\n<!--</Demo>-->\n<Demo @name={{@name }}/>\n<p>\n<p>after</p></p>{{/if}}\n"
+    );
 }
 
 #[test]
@@ -257,8 +287,21 @@ fn closed_blocks_need_nothing() {
 }
 
 #[test]
-fn a_closing_mustache_that_matches_nothing_is_left_alone() {
-    assert_eq!(find_repairs("a{{/if}}"), []);
+fn a_closing_mustache_with_no_block_to_close_becomes_a_comment() {
+    assert_eq!(repaired("a{{/if}}b"), "a{{!--{{/if}}--}}b");
+    // A closing mustache that is still being typed.
+    assert_eq!(
+        repaired("{{#each xs as |x|}}a{{/ea"),
+        "{{#each xs as |x|}}a{{!--{{/ea}}--}}{{/each}}"
+    );
+    let template = "a{{/if}}b";
+    for repair in find_repairs(template) {
+        assert_eq!(&template[repair.start..repair.end], "{{/if}}");
+        assert_eq!(
+            repair.message,
+            "The `{{/if}}` mustache has no block to close"
+        );
+    }
 }
 
 #[test]
@@ -326,4 +369,15 @@ fn an_html_comment_being_typed_keeps_the_dashes_it_has() {
     assert_eq!(repaired("a<!-- b"), "a<!-- b-->");
     assert_eq!(repaired("a<!-- b -"), "a<!-- b -->");
     assert_eq!(repaired("a<!-- b --"), "a<!-- b -->");
+}
+
+#[test]
+fn a_start_tag_before_its_own_end_tag_only_gets_its_closing_bracket() {
+    assert_eq!(repaired("<Foo </Foo>"), "<Foo ></Foo>");
+    assert_eq!(repaired("<Foo @a=\"x\n</Foo>"), "<Foo @a=\"x\">\n</Foo>");
+    assert_eq!(repaired("<Foo @a=</Foo>"), "<Foo @a=\"\"></Foo>");
+    assert_eq!(find_repairs("<Foo </Foo>").len(), 1);
+    // The end tag of another element does not do this.
+    assert_eq!(repaired("<div><Foo </div>"), "<div><Foo /></div>");
+    assert_eq!(repaired("<Foo </Foobar>"), "<Foo /><!--</Foobar>-->");
 }

@@ -100,6 +100,14 @@ fn is_space(c: u8) -> bool {
     matches!(c, b'\t' | b'\n' | b'\x0C' | b' ' | b'\r')
 }
 
+// Whether `rest` starts with the end tag for an element called `name`.
+fn is_end_tag_for(rest: &[u8], name: &[u8]) -> bool {
+    rest.strip_prefix(b"</")
+        .and_then(|rest| rest.strip_prefix(name))
+        .and_then(|rest| rest.first())
+        .is_some_and(|&c| c == b'>' || c == b'/' || is_space(c))
+}
+
 impl Tokenizer {
     /// `closing` is the content tag's closing tag without its `>`, such as
     /// `</template`. It is empty when repairing.
@@ -296,9 +304,19 @@ impl Tokenizer {
             if let Some(next) = self.recovery_point(src, i, end) {
                 let mut repaired = None;
                 if self.mode == Mode::Repair {
-                    if let Some(repair) = self.repair(src, i) {
-                        self.repairs.push(repair);
+                    if let Some(mut repair) = self.repair(src, i) {
                         repaired = self.repaired_tag();
+                        // A start tag that its own end tag interrupts, as in
+                        // `<p </p>`, is only missing its `>`. Closing it as
+                        // self-closing would leave the end tag with no
+                        // element to close.
+                        if let Some(tag) = &mut repaired {
+                            if !tag.is_end && is_end_tag_for(&src[next..end], &tag.name) {
+                                repair.text = repair.text.replace("/>", ">");
+                                tag.self_closing = false;
+                            }
+                        }
+                        self.repairs.push(repair);
                     }
                 }
                 self.abandon_tag();
