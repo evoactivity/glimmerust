@@ -166,14 +166,14 @@ at the next tag, where it first notices that something is wrong.
 ### From JavaScript
 
 The package exports `findEnd(source, openTag)`, built with wasm-pack. It
-matches content-tag's `parser.findEnd` option, so it can be passed to it
-directly:
+matches the `findEnd` option that content-tag takes for each tag, so it can be
+passed to it directly:
 
 ```js
 import { Preprocessor } from "content-tag";
 import { findEnd } from "glimmerust";
 
-const p = new Preprocessor({ parser: { tags: ["template"], findEnd } });
+const p = new Preprocessor({ tags: { template: { findEnd } } });
 ```
 
 `openTag` is `{ name, contentStart }`. It returns the index of the `<` of the

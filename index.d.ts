@@ -12,7 +12,7 @@ interface OpenTag {
 
 /**
  * Finds where a content tag's content ends, reading the content the way
- * `@glimmer/syntax` does. This matches content-tag's `parser.findEnd` option.
+ * `@glimmer/syntax` does. This matches the `findEnd` option that content-tag takes for each tag.
  *
  * Returns the index in `source` of the `<` of the closing tag. Indexes are
  * UTF-16 code units, as in any JavaScript string.

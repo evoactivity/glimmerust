@@ -14,8 +14,8 @@ extern "C" {
     fn js_type_error(message: &str) -> JsValue;
 }
 
-/// Finds where a content tag's content ends. This matches content-tag's
-/// `parser.findEnd` option, so it can be passed to it directly.
+/// Finds where a content tag's content ends. This matches the `findEnd` option
+/// that content-tag takes for each tag, so it can be passed to it directly.
 ///
 /// `source` is the whole file, and `openTag` is `{ name, contentStart }`, where
 /// `contentStart` is the index just after the opening tag. Returns the index
