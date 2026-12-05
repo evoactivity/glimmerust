@@ -4,4 +4,4 @@ mod bindings;
 mod html;
 mod scan;
 
-pub use scan::{find_repairs, scan_content, Repair, ScanError, ScanErrorKind};
+pub use scan::{find_repairs, scan_content, Repair, ScanError, ScanErrorKind, PLACEHOLDER};

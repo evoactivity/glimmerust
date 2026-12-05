@@ -6,7 +6,7 @@
 //! being read. Character references are not decoded, because they can never
 //! produce a tag.
 
-use crate::scan::Repair;
+use crate::scan::{Repair, PLACEHOLDER};
 
 /// How to read a template.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +100,11 @@ fn is_space(c: u8) -> bool {
     matches!(c, b'\t' | b'\n' | b'\x0C' | b' ' | b'\r')
 }
 
+fn trim_end(src: &[u8]) -> &[u8] {
+    let end = src.iter().rposition(|&c| !is_space(c)).map_or(0, |i| i + 1);
+    &src[..end]
+}
+
 // Whether `rest` starts with the end tag for an element called `name`.
 fn is_end_tag_for(rest: &[u8], name: &[u8]) -> bool {
     rest.strip_prefix(b"</")
@@ -159,7 +164,96 @@ impl Tokenizer {
             start,
             end: offset,
             message,
+            placeholder: false,
         })
+    }
+
+    /// The repairs that turn a `<` or `</` with no tag name into a comment,
+    /// when that is what is being read. It ends before `offset`.
+    pub(crate) fn bare_tag_repairs(&self, src: &[u8], offset: usize) -> Option<[Repair; 2]> {
+        let sigil = match self.state {
+            State::TagOpen => "<",
+            State::EndTagOpen => "</",
+            _ => return None,
+        };
+        let start = self.tag.as_ref()?.start;
+        let end = start + trim_end(&src[start..offset]).len();
+        Some(
+            [(start, "<!--"), (end, "-->")].map(|(offset, text)| Repair {
+                offset,
+                text: text.into(),
+                start,
+                end,
+                message: format!("This `{sigil}` has no tag name"),
+                placeholder: false,
+            }),
+        )
+    }
+
+    /// The repairs for block params that the start tag being read left
+    /// unfinished, such as `<Foo as |` or `<Foo as |item`. The tag ends before
+    /// `offset`. Block params with no name get a placeholder, and ones that
+    /// are not closed get their `|`.
+    pub(crate) fn block_param_repairs(&self, src: &[u8], offset: usize) -> Vec<Repair> {
+        let in_attributes = matches!(
+            self.state,
+            State::BeforeAttributeName | State::AttributeName | State::AfterAttributeName
+        );
+        let Some(tag) = self.tag.as_ref().filter(|tag| in_attributes && !tag.is_end) else {
+            return Vec::new();
+        };
+        let text = trim_end(&src[tag.start..offset]);
+        let Some(last) = text.iter().rposition(|&c| c == b'|') else {
+            return Vec::new();
+        };
+        // The offset in `text` of the `as` that the text ends with, if it
+        // does.
+        let as_at = |text: &[u8]| {
+            let text = trim_end(text);
+            let start = text.strip_suffix(b"as")?.len();
+            text[..start]
+                .last()
+                .is_some_and(|&c| is_space(c))
+                .then_some(start)
+        };
+        let end = tag.start + text.len();
+        let missing = |offset: usize, start: usize| Repair {
+            offset,
+            text: PLACEHOLDER.into(),
+            start,
+            end,
+            message: "A name is missing in these block params".into(),
+            placeholder: true,
+        };
+        if let Some(start) = as_at(&text[..last]) {
+            // The last `|` opens the block params.
+            let start = tag.start + start;
+            let empty = last + 1 == text.len();
+            let close = Repair {
+                offset: end,
+                text: "|".into(),
+                start,
+                end,
+                message: "These block params are not closed".into(),
+                placeholder: false,
+            };
+            return if empty {
+                vec![missing(end, start), close]
+            } else {
+                vec![close]
+            };
+        }
+        // `as ||` has no name.
+        if last + 1 == text.len() {
+            let first = text[..last].iter().rposition(|&c| c == b'|');
+            if let Some(first) = first.filter(|&first| trim_end(&text[first + 1..last]).is_empty())
+            {
+                if let Some(start) = as_at(&text[..first]) {
+                    return vec![missing(tag.start + first + 1, tag.start + start)];
+                }
+            }
+        }
+        Vec::new()
     }
 
     /// The tag being read, as it is once [Tokenizer::repair] closes it. A
@@ -253,6 +347,9 @@ impl Tokenizer {
     // - When recovering or repairing, a `<` inside a tag, outside quotes, ends
     //   the tag. `@glimmer/syntax` rejects a `<` there, so this changes
     //   nothing for a template it accepts.
+    // - When recovering or repairing, a `<` just after a `<` or `</` with no
+    //   tag name starts a new tag. `@glimmer/syntax` reads it as the tag's
+    //   name.
     // - When repairing, any tag after a new line ends a quoted attribute
     //   value.
     fn recovery_point(&self, src: &[u8], i: usize, end: usize) -> Option<usize> {
@@ -267,7 +364,8 @@ impl Tokenizer {
         if self.mode == Mode::Strict {
             return None;
         }
-        if c == b'<' && self.in_tag() {
+        if c == b'<' && (self.in_tag() || matches!(self.state, State::TagOpen | State::EndTagOpen))
+        {
             return Some(i);
         }
         if self.mode == Mode::Repair && quoted && c == b'\n' {
@@ -304,7 +402,11 @@ impl Tokenizer {
             if let Some(next) = self.recovery_point(src, i, end) {
                 let mut repaired = None;
                 if self.mode == Mode::Repair {
-                    if let Some(mut repair) = self.repair(src, i) {
+                    if let Some(bare) = self.bare_tag_repairs(src, i) {
+                        self.repairs.extend(bare);
+                    } else if let Some(mut repair) = self.repair(src, i) {
+                        let block_params = self.block_param_repairs(src, i);
+                        self.repairs.extend(block_params);
                         repaired = self.repaired_tag();
                         // A start tag that its own end tag interrupts, as in
                         // `<p </p>`, is only missing its `>`. Closing it as

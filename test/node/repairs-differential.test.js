@@ -52,23 +52,11 @@ const fragments = [
   '<Demo @name="x" @other={{hash a=1 b="two"}}>hi</Demo>',
   "<br>",
   "<input disabled />",
-];
-
-// Where a template was cut off in a way that inserting text cannot repair.
-// What was typed so far is not valid even once it is closed.
-const cannotRepair = [
-  // A mustache with nothing in it yet, such as `{{` or `{{#`.
-  /\{\{\{?~?[#/^>&]?\s*$/,
-  // One brace of a `{{` that is being typed.
-  /(^|[^{])\{$/,
-  // A path or a hash pair that is not finished, such as `this.` or `a=`.
-  /\{\{[^}]*[.=]$/,
-  // Block params that are not finished, such as `as |item`.
-  /\bas(\s+\|[^|}]*)?$/,
-  // A tag or an end tag with no name yet.
-  /<\/?$/,
-  // A hash pair followed by a name with no `=` yet, such as `a=1 b`.
-  /\{\{[^}]*=\S+\s+[^\s=}"']+$/,
+  "{{@arg.name}}",
+  "{{yield (hash title=(component this.title size=@size))}}",
+  "<Card @title={{concat this.a @b}} as |card|>{{card.body}}</Card>",
+  '<div class="a {{this.cls}} b" title={{@title}}></div>',
+  "{{#let (get this.map @key) as |value|}}{{value.[a b]}}{{/let}}",
 ];
 
 // A small deterministic random number generator, so the test is repeatable.
@@ -95,7 +83,6 @@ describe("findRepairs makes cut off templates readable", function () {
       for (let length = 1; length < template.length; length++) {
         const cut = template.slice(0, length);
         if (isComplete(cut)) continue;
-        if (cannotRepair.some((pattern) => pattern.test(cut))) continue;
         checked++;
         const result = repaired(cut);
         if (!isComplete(result) && failures.length < 10) {

@@ -1,4 +1,4 @@
-use glimmerust::find_repairs;
+use glimmerust::{find_repairs, PLACEHOLDER};
 
 // Inserts every repair `find_repairs` gives, and returns the result.
 fn repaired(template: &str) -> String {
@@ -380,4 +380,188 @@ fn a_start_tag_before_its_own_end_tag_only_gets_its_closing_bracket() {
     // The end tag of another element does not do this.
     assert_eq!(repaired("<div><Foo </div>"), "<div><Foo /></div>");
     assert_eq!(repaired("<Foo </Foobar>"), "<Foo /><!--</Foobar>-->");
+}
+
+#[test]
+fn a_name_missing_after_a_dot_gets_a_placeholder() {
+    assert_eq!(PLACEHOLDER, "ɵ");
+    assert_eq!(repaired("{{this."), "{{this.ɵ}}");
+    assert_eq!(repaired("{{this.foo."), "{{this.foo.ɵ}}");
+    assert_eq!(repaired("{{@arg."), "{{@arg.ɵ}}");
+    assert_eq!(repaired("<p>{{this.</p>"), "<p>{{this.ɵ}}</p>");
+    assert_eq!(repaired("{{foo this."), "{{foo this.ɵ}}");
+    assert_eq!(repaired("{{foo a=this."), "{{foo a=this.ɵ}}");
+    assert_eq!(repaired("<Foo @a={{this."), "<Foo @a={{this.ɵ}}/>");
+    assert_eq!(repaired("<Foo @a={{this. />"), "<Foo @a={{this.ɵ }}/>");
+    assert_eq!(
+        repaired("<div class=\"{{this."),
+        "<div class=\"{{this.ɵ}}\"/>"
+    );
+    assert_eq!(
+        repaired("<div {{on \"click\" this."),
+        "<div {{on \"click\" this.ɵ}}/>"
+    );
+    assert_eq!(repaired("{{#if this."), "{{#if this.ɵ}}{{/if}}");
+    // A mustache that is closed can also be missing a name.
+    assert_eq!(repaired("{{#if this.}}x{{/if}}"), "{{#if this.ɵ}}x{{/if}}");
+    assert_eq!(repaired("{{foo this. bar}}"), "{{foo this.ɵ bar}}");
+}
+
+#[test]
+fn a_dot_that_does_not_end_a_name_gets_no_placeholder() {
+    for template in ["{{../foo}}", "{{foo.[a b]}}", "{{this.a.b}}"] {
+        assert_eq!(find_repairs(template), [], "{template:?}");
+    }
+}
+
+#[test]
+fn a_name_missing_after_an_at_sign_gets_a_placeholder() {
+    assert_eq!(repaired("{{@"), "{{@ɵ}}");
+    assert_eq!(repaired("{{foo @"), "{{foo @ɵ}}");
+    assert_eq!(repaired("<Foo @a={{@ />"), "<Foo @a={{@ɵ }}/>");
+}
+
+#[test]
+fn a_value_missing_in_a_hash_pair_gets_a_placeholder() {
+    assert_eq!(repaired("{{foo a="), "{{foo a=ɵ}}");
+    assert_eq!(repaired("{{foo a= b=1}}"), "{{foo a=ɵ b=1}}");
+    assert_eq!(repaired("{{foo (bar a=)}}"), "{{foo (bar a=ɵ)}}");
+    // Only hash pairs can follow a hash pair, so a name after one is a pair
+    // whose `=` was not typed yet.
+    assert_eq!(repaired("{{foo a=1 b"), "{{foo a=1 b=ɵ}}");
+    assert_eq!(repaired("{{foo a=(bar 1) b}}"), "{{foo a=(bar 1) b=ɵ}}");
+    // A name inside a subexpression is a param of that subexpression.
+    assert_eq!(find_repairs("{{foo a=(bar b)}}"), []);
+    assert_eq!(find_repairs("{{#each xs key=\"id\" as |x|}}{{/each}}"), []);
+}
+
+#[test]
+fn an_open_subexpression_is_closed() {
+    assert_eq!(repaired("{{foo (bar 1"), "{{foo (bar 1)}}");
+    assert_eq!(repaired("{{foo (bar (baz 1"), "{{foo (bar (baz 1))}}");
+    assert_eq!(repaired("{{foo (bar this."), "{{foo (bar this.ɵ)}}");
+    assert_eq!(repaired("<p>{{foo (bar 1</p>"), "<p>{{foo (bar 1)}}</p>");
+    // One with nothing in it gets a placeholder.
+    assert_eq!(repaired("{{foo ("), "{{foo (ɵ)}}");
+    assert_eq!(repaired("{{foo ()}}"), "{{foo (ɵ)}}");
+    // A paren in a string is not counted.
+    assert_eq!(repaired("{{foo \"(\" 1"), "{{foo \"(\" 1}}");
+}
+
+#[test]
+fn block_params_being_typed_are_closed() {
+    assert_eq!(repaired("{{#each xs as |"), "{{#each xs as |ɵ|}}{{/each}}");
+    assert_eq!(repaired("{{#each xs as |x"), "{{#each xs as |x|}}{{/each}}");
+    assert_eq!(
+        repaired("{{#each xs as |x i"),
+        "{{#each xs as |x i|}}{{/each}}"
+    );
+    assert_eq!(
+        repaired("{{#each xs as ||}}{{/each}}"),
+        "{{#each xs as |ɵ|}}{{/each}}"
+    );
+    assert_eq!(repaired("<Foo as |"), "<Foo as |ɵ|/>");
+    assert_eq!(repaired("<Foo as |x"), "<Foo as |x|/>");
+    assert_eq!(repaired("<Foo as ||"), "<Foo as |ɵ|/>");
+    assert_eq!(repaired("<Foo as |\n<p></p>"), "<Foo as |ɵ|\n/><p></p>");
+    // A `|` in an attribute value does not open block params.
+    assert_eq!(repaired("<Foo @a=\"as |\""), "<Foo @a=\"as |\"/>");
+}
+
+#[test]
+fn a_mustache_with_nothing_in_it_becomes_a_comment() {
+    assert_eq!(repaired("{{"), "{{!--{{--}}");
+    assert_eq!(repaired("{{{"), "{{!--{{{--}}");
+    assert_eq!(repaired("{{#"), "{{!--{{#--}}");
+    assert_eq!(repaired("{{/"), "{{!--{{/--}}");
+    assert_eq!(repaired("{{}"), "{{!--{{}--}}");
+    assert_eq!(repaired("{{}}"), "{{!--{{}}--}}");
+    assert_eq!(repaired("<p>{{</p>"), "<p>{{!--{{--}}</p>");
+    assert_eq!(repaired("<p>{{ \n</p>"), "<p>{{!--{{--}} \n</p>");
+    assert_eq!(repaired("{{#if x}}{{"), "{{#if x}}{{!--{{--}}{{/if}}");
+    assert_eq!(repaired("<div {{"), "<div {{!--{{--}}/>");
+    assert_eq!(repaired("<div {{ ></div>"), "<div {{!--{{--}} ></div>");
+}
+
+#[test]
+fn a_mustache_with_nothing_in_it_becomes_text_in_an_attribute_value() {
+    // `@glimmer/syntax` rejects a comment in an attribute value.
+    assert_eq!(repaired("<div class=\"a {{"), "<div class=\"a \\{{\"/>");
+    assert_eq!(repaired("<Foo @a={{"), "<Foo @a=\\{{/>");
+    assert_eq!(repaired("<Foo @a={{ />"), "<Foo @a=\\{{ />");
+}
+
+#[test]
+fn a_tag_with_no_name_becomes_a_comment() {
+    assert_eq!(repaired("<"), "<!--<-->");
+    assert_eq!(repaired("</"), "<!--</-->");
+    assert_eq!(repaired("<p>a <"), "<p>a <!--<--></p>");
+    assert_eq!(repaired("<p>a</"), "<p>a<!--</--></p>");
+    assert_eq!(repaired("<p>a <</p>"), "<p>a <!--<--></p>");
+    assert_eq!(repaired("<p>a </</p>"), "<p>a <!--</--></p>");
+    assert_eq!(
+        repaired("<p>a <\n  <b>c</b></p>"),
+        "<p>a <!--<-->\n  <b>c</b></p>"
+    );
+}
+
+#[test]
+fn an_inserted_mustache_is_kept_apart_from_a_brace_before_it() {
+    // Without the empty comment, `{` and `{{/if}}` would make `{{{/if}}`.
+    assert_eq!(repaired("{{#if x}}{"), "{{#if x}}{<!---->{{/if}}");
+    assert_eq!(repaired("{{#if x}}a\\"), "{{#if x}}a\\<!---->{{/if}}");
+}
+
+#[test]
+fn only_a_placeholder_repair_is_marked_as_one() {
+    let repairs = find_repairs("{{foo (bar this.");
+    let marked: Vec<_> = repairs
+        .iter()
+        .map(|repair| (repair.text.as_str(), repair.placeholder))
+        .collect();
+    assert_eq!(marked, [("ɵ", true), (")", false), ("}}", false)]);
+}
+
+#[test]
+fn placeholder_repairs_say_what_is_missing() {
+    assert_eq!(
+        described("{{foo this."),
+        [
+            ("this.", "A name is missing after `.`".into()),
+            ("{{foo this.", "This mustache is not closed".into()),
+        ]
+    );
+    assert_eq!(
+        described("{{@}}"),
+        [("@", "A name is missing after `@`".into())]
+    );
+    assert_eq!(
+        described("{{foo a=}}"),
+        [("a=", "A value is missing after `=`".into())]
+    );
+    assert_eq!(
+        described("{{foo a=1 b}}"),
+        [
+            ("b", "A value is missing for this name".into()),
+            ("b", "A value is missing for this name".into()),
+        ]
+    );
+    assert_eq!(
+        described("{{foo (bar 1}}"),
+        [("(bar 1", "This `(` is not closed".into())]
+    );
+    assert_eq!(
+        described("<p>{{</p>"),
+        [
+            ("", "This mustache is empty".into()),
+            ("{{", "This mustache is empty".into()),
+        ]
+    );
+    assert_eq!(
+        described("<p>a <</p>"),
+        [
+            ("", "This `<` has no tag name".into()),
+            ("<", "This `<` has no tag name".into()),
+        ]
+    );
 }

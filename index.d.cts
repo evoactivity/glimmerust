@@ -30,7 +30,10 @@ export function findEnd(source: string, openTag: OpenTag): number;
 interface Repair {
   /** The index in the template where `text` is inserted. */
   offset: number;
-  /** The text that closes the part left open, such as `"/>"` or `"}}"`. */
+  /**
+   * The text to insert. It closes the part left open, such as `"/>"` or
+   * `"}}"`, or it is a placeholder.
+   */
   text: string;
   /** The index where the part left open starts, such as the `<` of a tag. */
   start: number;
@@ -42,6 +45,11 @@ interface Repair {
   end: number;
   /** Says what was left open, such as ``The `Demo` tag is not closed``. */
   message: string;
+  /**
+   * Whether `text` is a placeholder. It is the name `ɵ`, which stands for a
+   * name or a value that was not typed yet, as after the dot of `{{this.`.
+   */
+  placeholder: boolean;
 }
 
 /**
@@ -49,7 +57,8 @@ interface Repair {
  * being typed, such as `<Demo @na` or `{{this.na`.
  *
  * Inserting each `text` at its `offset` closes every unclosed element, tag,
- * attribute value, mustache and comment. The repairs are sorted by `offset`.
+ * attribute value, mustache and comment, and puts a placeholder where a name
+ * or a value is missing. The repairs are sorted by `offset`.
  * Offsets are UTF-16 code units, as in any JavaScript string.
  *
  * This is for a template that `@glimmer/syntax` rejects. A valid template can

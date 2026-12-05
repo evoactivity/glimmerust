@@ -92,6 +92,7 @@ assert_eq!(
         start: 0,
         end: 9,
         message: "The `Demo` tag is not closed".into(),
+        placeholder: false,
     }]
 );
 ```
@@ -129,11 +130,32 @@ part:
 
 A part that is still open at the end of the template is closed there.
 
-Some templates cannot be repaired by inserting text, because what was typed
-so far is not valid even once it is closed. Examples are an empty mustache
-`{{`, a path that ends in a dot such as `{{this.`, and a `<` or `</` with no
-tag name. The repairs still close them,
-and `@glimmer/syntax` then reports what is wrong.
+Some parts cannot be read however they are closed, because a name or a value
+was not typed yet. Each of these gets a placeholder, which is the name `ɵ`.
+Its repair has `placeholder` set, so an editor can tell the name was not
+typed, and offer completions there. A placeholder goes:
+
+- after a `.` that ends a path, such as `{{this.`, which becomes `{{this.ɵ}}`
+- after an `@` with no name, such as `{{@`
+- after the `=` of a hash pair with no value, such as `{{foo a=`
+- after a name that follows a hash pair, such as the `b` of `{{foo a=1 b`,
+  together with an `=`, because only hash pairs can follow a hash pair
+- in a subexpression with nothing in it, such as `{{foo (`
+- in block params with no name, such as `{{#each xs as |` or `<Foo as |`
+
+A subexpression that is still open gets its `)`, and block params that are
+still open get their `|`.
+
+A part with nothing in it yet is turned into a comment or into text, so the
+rest of the template can still be read:
+
+- A mustache with nothing in it, such as `{{` or `{{#`, gets `{{!--` before
+  it and `--}}` after it. In an attribute value, where `@glimmer/syntax`
+  rejects a comment, it gets a `\` before it, which turns it into text.
+- A `<` or `</` with no tag name gets `<!--` before it and `-->` after it.
+
+A `{` or a `\` just before an inserted mustache would change how the
+mustache is read. An empty comment, `<!---->`, is inserted between them.
 
 Each repair also has a `start` and an `end`, where the part that was left open
 starts and ends, and a `message` that says what it is. For an element, the
@@ -163,8 +185,8 @@ such as `"unclosed-mustache"`. When the closing tag itself is missing, the
 content-tag reports that error on the opening tag.
 
 It also exports `findRepairs(template)`, which returns `find_repairs` as an
-array of `{ offset, text, start, end, message }`, with offsets in UTF-16 code
-units.
+array of `{ offset, text, start, end, message, placeholder }`, with offsets
+in UTF-16 code units.
 
 Build it with `pnpm build`, which runs wasm-pack for Node and the browser, and
 test it with `pnpm test`.
@@ -220,8 +242,7 @@ cover it, because its fragments do not contain a bare `<`.
     template must be where `findEnd` says the content ends.
   - The other cuts generated templates off at every position. Each cut off
     template that `@glimmer/syntax` rejects must be accepted once the repairs
-    from `findRepairs` are inserted. It skips the cuts that inserting text
-    cannot repair.
+    from `findRepairs` are inserted.
 
 ## Planned
 

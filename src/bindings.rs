@@ -56,8 +56,8 @@ pub fn find_end(source: &JsString, open_tag: &JsValue) -> Result<f64, JsValue> {
 /// Finds the text that would close the parts of a template that are still
 /// being typed, such as `<Demo @na` or `{{this.na`.
 ///
-/// Returns an array of `{ offset, text, start, end, message }`, sorted by
-/// `offset`. Inserting each `text` at its `offset` in `template` closes every
+/// Returns an array of `{ offset, text, start, end, message, placeholder }`,
+/// sorted by `offset`. Inserting each `text` at its `offset` in `template` closes every
 /// unclosed element, tag, attribute value, mustache and comment. `start` and
 /// `end` are where the part that was left open starts and ends, and `message`
 /// says what it is. Offsets are UTF-16 code units, as in any JavaScript
@@ -76,6 +76,7 @@ pub fn find_repairs_js(template: &JsString) -> Result<Array, JsValue> {
         let end = byte_to_utf16(&template, repair.end) as f64;
         Reflect::set(&item, &"end".into(), &end.into())?;
         Reflect::set(&item, &"message".into(), &repair.message.into())?;
+        Reflect::set(&item, &"placeholder".into(), &repair.placeholder.into())?;
         result.push(&item);
     }
     Ok(result)

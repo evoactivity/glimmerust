@@ -27,8 +27,23 @@ describe("findRepairs", function () {
         start: 0,
         end: 9,
         message: "The `Demo` tag is not closed",
+        placeholder: false,
       },
     ]);
+  });
+
+  it("marks the name it inserts where one is missing", function () {
+    const repairs = findRepairs("<p>😀</p>{{this.");
+    expect(repairs.map(({ text, placeholder }) => [text, placeholder])).to.eql([
+      ["ɵ", true],
+      ["}}", false],
+    ]);
+    expect(repairs[0]).to.include({
+      offset: 16,
+      start: 11,
+      end: 16,
+      message: "A name is missing after `.`",
+    });
   });
 
   it("gives offsets in UTF-16 code units", function () {
@@ -43,6 +58,24 @@ describe("findRepairs", function () {
       "<Demo @na\n<p>more</p>",
       '<Demo @name="on\n  <p>more</p>',
       "<p>{{this.na</p>",
+      "<p>{{this.</p>",
+      "<Foo @a={{this.\n<p>more</p>",
+      '<div class="a {{this.',
+      "{{#if @",
+      "{{foo a=",
+      "{{foo a=1 b",
+      "{{foo (bar this.",
+      "{{#each this.items as |",
+      "<Foo as |",
+      "<Foo as |item\n<p>more</p>",
+      "<p>{{</p>",
+      "<p>{{#</p>",
+      '<div class="a {{',
+      "<Foo @a={{ />",
+      "<div {{",
+      "<p>a <</p>",
+      "<p>a</",
+      "{{#if x}}{",
       "<Demo @foo={{this.na\n<p>more</p>",
       '<Demo @na\n<p>{{this.x</p>\n<Other @a="b',
       "a {{!-- b",

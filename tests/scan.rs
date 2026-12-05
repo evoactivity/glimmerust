@@ -409,6 +409,12 @@ mod recovery {
     }
 
     #[test]
+    fn tag_with_no_name_straight_before_the_closing_tag() {
+        assert_content("<p>a</p> <");
+        assert_content("<p>a</");
+    }
+
+    #[test]
     fn unclosed_tag_with_a_bare_at() {
         assert_content("<Demo @\n  ");
     }

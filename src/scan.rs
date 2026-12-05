@@ -99,7 +99,15 @@ pub struct Repair {
     pub end: usize,
     /// Says what was left open, such as ``The `Demo` tag is not closed``.
     pub message: String,
+    /// Whether `text` is [PLACEHOLDER], which stands for a name or a value
+    /// that was not typed yet, as after the dot of `{{this.`.
+    pub placeholder: bool,
 }
+
+/// The name that is inserted where a name or a value is missing, such as
+/// after the dot of `{{this.`. It is a letter that the Handlebars lexer and
+/// JavaScript both accept in a name, and that is unlikely to be typed.
+pub const PLACEHOLDER: &str = "\u{275}";
 
 /// Finds what a template that is being typed left open, and the text that
 /// would close each part. Inserting every repair, in order, makes the template
@@ -127,6 +135,16 @@ pub struct Repair {
 /// `end` and `message`: `<!--` before it and `-->` after it. A `{{/name}}`
 /// with no block to close gets `{{!--` and `--}}`.
 ///
+/// A mustache with nothing in it yet, such as `{{` or `{{#`, is turned into a
+/// comment in the same way, or into text with a `\` before it when it is in
+/// an attribute value. A `<` or `</` with no tag name is turned into a
+/// comment.
+///
+/// Where a name or a value is missing, [PLACEHOLDER] is inserted, and the
+/// repair has `placeholder` set. That is after a `.` or an `@` that ends a
+/// path, after the `=` of a hash pair, in a `()` and in block params with no
+/// name. An open `(` and open block params are closed.
+///
 /// ```
 /// let repairs = glimmerust::find_repairs("<Demo @na\n<p>more</p>");
 /// assert_eq!(
@@ -137,6 +155,7 @@ pub struct Repair {
 ///         start: 0,
 ///         end: 9,
 ///         message: "The `Demo` tag is not closed".into(),
+///         placeholder: false,
 ///     }]
 /// );
 /// ```
@@ -145,8 +164,19 @@ pub fn find_repairs(template: &str) -> Vec<Repair> {
     let mut scanner = Scanner::new(template.as_bytes(), b"", Mode::Repair);
     let result = scanner.run();
     let mut repairs = scanner.finish(result.err());
+    let mut previous = None;
     for repair in &mut repairs {
         repair.end = repair.start + template[repair.start..repair.end].trim_end().len();
+        // A `{` or a `\` just before an inserted mustache would change how
+        // the mustache is read, as `{` and `{{/if}}` make `{{{/if}}`. An
+        // empty HTML comment keeps them apart.
+        let first_at_offset = previous != Some(repair.offset);
+        previous = Some(repair.offset);
+        let before = template.as_bytes()[..repair.offset].last();
+        if first_at_offset && repair.text.starts_with("{{") && matches!(before, Some(b'{' | b'\\'))
+        {
+            repair.text.insert_str(0, "<!---->");
+        }
     }
     repairs
 }
@@ -246,6 +276,7 @@ impl OpenParts {
                     start: offset,
                     end,
                     message: message.clone(),
+                    placeholder: false,
                 });
             }
             return;
@@ -280,6 +311,7 @@ impl OpenParts {
                 start: open.start,
                 end: open.end,
                 message,
+                placeholder: false,
             });
         }
     }
@@ -403,6 +435,29 @@ enum Mustache {
     Other,
 }
 
+// Where a mustache ends.
+struct MustacheEnd {
+    // The offset just after the mustache.
+    end: usize,
+    // The offset where its content ends, which is where its closing braces
+    // start.
+    content_end: usize,
+    // Whether it ended with `}}}}`.
+    starts_raw_block: bool,
+    // Whether it was left open, and ends where a tag interrupts it.
+    left_open: bool,
+}
+
+// What a mustache with nothing in it was turned into.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Wrap {
+    // The mustache has content, so it was left as a mustache.
+    None,
+    Comment,
+    // Text, by a `\` before it.
+    Escape,
+}
+
 // What to do after reading a mustache, comment or raw block.
 enum Next {
     // Carry on reading from this offset.
@@ -434,10 +489,17 @@ impl<'a> Scanner<'a> {
     fn finish(mut self, error: Option<ScanError>) -> Vec<Repair> {
         let src = self.src;
         let end = trim_end(src).len();
+        let wrap = match error {
+            Some(error) if error.kind == ScanErrorKind::UnclosedMustache => {
+                self.complete_mustache(error.offset, end, end)
+            }
+            _ => Wrap::None,
+        };
         let mut repairs = std::mem::take(&mut self.repairs);
-        if let Some(error) = error {
+        if let Some(error) = error.filter(|_| wrap != Wrap::Comment) {
             let open = &src[error.offset..];
             let closing = match error.kind {
+                ScanErrorKind::UnclosedMustache if wrap == Wrap::Escape => None,
                 ScanErrorKind::UnclosedMustache => Some(mustache_closing(src, error.offset, end)),
                 ScanErrorKind::UnclosedMustacheComment
                     if open.starts_with(b"{{!--") || open.starts_with(b"{{~!--") =>
@@ -454,6 +516,7 @@ impl<'a> Scanner<'a> {
                     start: error.offset,
                     end,
                     message: error.message(""),
+                    placeholder: false,
                 });
             }
             if error.kind == ScanErrorKind::UnclosedMustache {
@@ -470,7 +533,10 @@ impl<'a> Scanner<'a> {
                 }
             }
         }
-        if let Some(repair) = self.html.repair(src, end) {
+        if let Some(bare) = self.html.bare_tag_repairs(src, end) {
+            repairs.extend(bare);
+        } else if let Some(repair) = self.html.repair(src, end) {
+            repairs.extend(self.html.block_param_repairs(src, end));
             repairs.push(repair);
             if let Some(tag) = self.html.repaired_tag() {
                 self.parts.tag(&tag, end);
@@ -587,13 +653,22 @@ impl<'a> Scanner<'a> {
         } else {
             Mustache::Value
         };
-        let (end, starts_raw_block) = self.mustache_end(open, i)?;
-        if starts_raw_block {
+        let found = self.mustache_end(open, i)?;
+        let end = found.end;
+        let wrap = self.complete_mustache(open, found.content_end, end);
+        if found.left_open && wrap == Wrap::None {
+            self.close_mustache(open, end);
+        }
+        if found.starts_raw_block {
             // A mustache that ends with `}}}}` starts raw content, as it does
             // in the Handlebars lexer.
             return self.raw_content(open, end);
         }
-        if kind == Mustache::Value && !self.html.state.is_comment() {
+        if wrap == Wrap::Comment {
+            return Ok(Next::Continue(end));
+        }
+        // A mustache that became text changes the HTML state as a value does.
+        if (kind == Mustache::Value || wrap == Wrap::Escape) && !self.html.state.is_comment() {
             self.html.mustache();
         }
         // Handlebars pairs blocks before the HTML is read, so a `{{/if}}` in
@@ -606,9 +681,20 @@ impl<'a> Scanner<'a> {
         Ok(Next::Continue(end))
     }
 
-    // Finds the end of a mustache whose tokens start at `i`. Returns the
-    // offset just after it, and whether it ended with `}}}}`.
-    fn mustache_end(&mut self, open: usize, mut i: usize) -> Result<(usize, bool), ScanError> {
+    // Finds the end of a mustache whose tokens start at `i`.
+    fn mustache_end(&mut self, open: usize, mut i: usize) -> Result<MustacheEnd, ScanError> {
+        let closed = |content_end: usize, length: usize| MustacheEnd {
+            end: content_end + length,
+            content_end,
+            starts_raw_block: false,
+            left_open: false,
+        };
+        let left_open = |end: usize| MustacheEnd {
+            end,
+            content_end: end,
+            starts_raw_block: false,
+            left_open: true,
+        };
         let src = self.src;
         let tokens_start = i;
         while i < src.len() {
@@ -621,9 +707,14 @@ impl<'a> Scanner<'a> {
                         None => self.repair_quote(i, close).ok_or(unclosed(open))?,
                     };
                 }
-                b'}' if rest.starts_with(b"}}}}") => return Ok((i + 4, true)),
-                b'}' if rest.starts_with(b"}~}}") => return Ok((i + 4, false)),
-                b'}' if rest.starts_with(b"}}}") => return Ok((i + 3, false)),
+                b'}' if rest.starts_with(b"}}}}") => {
+                    return Ok(MustacheEnd {
+                        starts_raw_block: true,
+                        ..closed(i, 4)
+                    })
+                }
+                b'}' if rest.starts_with(b"}~}}") => return Ok(closed(i, 4)),
+                b'}' if rest.starts_with(b"}}}") => return Ok(closed(i, 3)),
                 b'}' if rest.starts_with(b"}}") => {
                     // `{{{foo}}` is missing its last brace.
                     if self.mode == Mode::Repair && src[open..].starts_with(b"{{{") {
@@ -633,21 +724,20 @@ impl<'a> Scanner<'a> {
                             start: open,
                             end: i + 2,
                             message: "This mustache is not closed".into(),
+                            placeholder: false,
                         });
                     }
-                    return Ok((i + 2, false));
+                    return Ok(closed(i, 2));
                 }
-                b'~' if rest.starts_with(b"~}}") => return Ok((i + 3, false)),
-                b'<' if self.mode != Mode::Strict => {
-                    return Ok((self.close_mustache(open, i), false))
-                }
+                b'~' if rest.starts_with(b"~}}") => return Ok(closed(i, 3)),
+                b'<' if self.mode != Mode::Strict => return Ok(left_open(i)),
                 // A `>` is only valid as the partial sigil, as in
                 // `{{>name}}`. Anywhere else it ends a mustache that was left
                 // open in a tag, such as `<Demo @name={{@name />`, together
                 // with a `/` just before it.
                 b'>' if self.mode != Mode::Strict && i != tokens_start => {
                     let end = if src[i - 1] == b'/' { i - 1 } else { i };
-                    return Ok((self.close_mustache(open, end), false));
+                    return Ok(left_open(end));
                 }
                 _ => i += 1,
             }
@@ -655,9 +745,9 @@ impl<'a> Scanner<'a> {
         Err(unclosed(open))
     }
 
-    // Ends the mustache at `open`, which was left open, at `end`. When
-    // repairing, records the text that closes it. Returns `end`.
-    fn close_mustache(&mut self, open: usize, end: usize) -> usize {
+    // When repairing, records the text that closes the mustache at `open`,
+    // which was left open and ends at `end`.
+    fn close_mustache(&mut self, open: usize, end: usize) {
         if self.mode == Mode::Repair {
             let (offset, text) = mustache_closing(self.src, open, end);
             self.repairs.push(Repair {
@@ -666,9 +756,257 @@ impl<'a> Scanner<'a> {
                 start: open,
                 end,
                 message: "This mustache is not closed".into(),
+                placeholder: false,
             });
         }
-        end
+    }
+
+    // When repairing, records what makes the mustache at `open` readable
+    // apart from its closing braces. Its content ends at `content_end`, and
+    // the mustache ends at `end`.
+    //
+    // A mustache with nothing in it yet, such as `{{` or `{{#`, cannot be
+    // read however it is closed, so it is turned into a comment or into text.
+    // Any other mustache gets a placeholder where a name or a value is
+    // missing.
+    fn complete_mustache(&mut self, open: usize, content_end: usize, end: usize) -> Wrap {
+        let src = self.src;
+        if self.mode != Mode::Repair || src[open..].starts_with(b"{{{{") {
+            return Wrap::None;
+        }
+        let mut start = open + 2;
+        if src.get(start) == Some(&b'{') {
+            start += 1;
+        }
+        if src.get(start) == Some(&b'~') {
+            start += 1;
+        }
+        if matches!(src.get(start), Some(b'#' | b'/' | b'^' | b'>' | b'&')) {
+            start += 1;
+        }
+        let start = start.min(content_end);
+        // Closing braces that were already typed, as in `{{foo}`, are not
+        // content.
+        let mut content = trim_end(&src[start..content_end]);
+        while let [rest @ .., b'}' | b'~'] = content {
+            content = trim_end(rest);
+        }
+        if trim_start(content).is_empty() {
+            return self.wrap_mustache(open, end);
+        }
+        self.complete_expression(start, start + content.len());
+        Wrap::None
+    }
+
+    // Turns the mustache from `open` to `end`, which has nothing in it, into
+    // a comment. `@glimmer/syntax` rejects a comment in an attribute value,
+    // so there a `\` before the mustache turns it into text.
+    fn wrap_mustache(&mut self, open: usize, end: usize) -> Wrap {
+        let state = self.html.state;
+        let comment = self.html.in_text()
+            || state.is_comment()
+            || matches!(
+                state,
+                State::BeforeAttributeName | State::AfterAttributeName
+            );
+        let end = open + trim_end(&self.src[open..end]).len();
+        let texts: &[(usize, &str)] = if comment {
+            &[(open, "{{!--"), (end, "--}}")]
+        } else {
+            &[(open, "\\")]
+        };
+        for &(offset, text) in texts {
+            self.repairs.push(Repair {
+                offset,
+                text: text.into(),
+                start: open,
+                end,
+                message: "This mustache is empty".into(),
+                placeholder: false,
+            });
+        }
+        if comment {
+            Wrap::Comment
+        } else {
+            Wrap::Escape
+        }
+    }
+
+    // Records a placeholder at `offset`. `start`, `end` and `message`
+    // describe what is missing there.
+    fn placeholder(&mut self, offset: usize, start: usize, end: usize, message: &str) {
+        self.repairs.push(Repair {
+            offset,
+            text: PLACEHOLDER.into(),
+            start,
+            end,
+            message: message.into(),
+            placeholder: true,
+        });
+    }
+
+    // Reads the params of a mustache from `start` to `end`, and records a
+    // placeholder for each name or value that is missing, and the text that
+    // closes what is open.
+    fn complete_expression(&mut self, start: usize, end: usize) {
+        let src = self.src;
+        // The offset of each `(` that is open, and whether a hash pair such
+        // as `a=1` was read inside it. The first entry is the mustache.
+        let mut open = vec![(start, false)];
+        let mut after_equals = false;
+        let mut i = start;
+        while i < end {
+            let c = src[i];
+            if c.is_ascii_whitespace() {
+                i += 1;
+                continue;
+            }
+            match c {
+                b'"' | b'\'' => {
+                    // A string that was left open ends at the end of its
+                    // line, as in `repair_quote`.
+                    i = quoted_end(&src[..end], i, c, c).unwrap_or_else(|| {
+                        src[i..end]
+                            .iter()
+                            .position(|&c| c == b'\n' || c == b'<')
+                            .map_or(end, |length| i + length)
+                    });
+                    after_equals = false;
+                }
+                b'(' => {
+                    open.push((i, false));
+                    after_equals = false;
+                    i += 1;
+                    let rest = trim_start(&src[i..end]);
+                    if rest.is_empty() || rest[0] == b')' {
+                        self.placeholder(i, i - 1, i, "This subexpression is empty");
+                    }
+                }
+                b')' => {
+                    if open.len() > 1 {
+                        open.pop();
+                    }
+                    after_equals = false;
+                    i += 1;
+                }
+                _ => {
+                    let path = i;
+                    i = self.complete_path(path, end);
+                    if i == path {
+                        i += 1;
+                        continue;
+                    }
+                    let next = end - trim_start(&src[i..end]).len();
+                    if &src[path..i] == b"as" && src[next..end].starts_with(b"|") {
+                        i = self.complete_block_params(path, next, end);
+                    } else if src[i..end].starts_with(b"=") {
+                        i += 1;
+                        if let Some(top) = open.last_mut() {
+                            top.1 = true;
+                        }
+                        let rest = &src[i..end];
+                        if rest.is_empty() || rest[0].is_ascii_whitespace() || rest[0] == b')' {
+                            self.placeholder(i, path, i, "A value is missing after `=`");
+                        } else {
+                            after_equals = true;
+                        }
+                    } else {
+                        // Only hash pairs can follow a hash pair, so a name
+                        // after one is a pair whose `=` was not typed yet.
+                        if !after_equals && open.last().is_some_and(|top| top.1) {
+                            let message = "A value is missing for this name";
+                            self.repairs.push(Repair {
+                                offset: i,
+                                text: "=".into(),
+                                start: path,
+                                end: i,
+                                message: message.into(),
+                                placeholder: false,
+                            });
+                            self.placeholder(i, path, i, message);
+                        }
+                        after_equals = false;
+                    }
+                }
+            }
+        }
+        for &(paren, _) in open[1..].iter().rev() {
+            self.repairs.push(Repair {
+                offset: end,
+                text: ")".into(),
+                start: paren,
+                end,
+                message: "This `(` is not closed".into(),
+                placeholder: false,
+            });
+        }
+    }
+
+    // Reads a path such as `this.foo`, `@arg` or `foo.[a b]` that starts at
+    // `start`, and records a placeholder after a `.` or an `@` that no name
+    // follows. Returns the offset just after the path, which is `start` when
+    // no path starts there.
+    fn complete_path(&mut self, start: usize, end: usize) -> usize {
+        let src = self.src;
+        let mut i = start;
+        while i < end {
+            let c = src[i];
+            if c == b'[' {
+                i = quoted_end(&src[..end], i, b'[', b']').unwrap_or(end);
+            } else if c == b'@' {
+                i += 1;
+                if !src[i..end].first().is_some_and(|&c| is_identifier(c)) {
+                    self.placeholder(i, i - 1, i, "A name is missing after `@`");
+                }
+            } else if c == b'.' {
+                let after_name = i > start && (is_identifier(src[i - 1]) || src[i - 1] == b']');
+                i += 1;
+                let name_follows = src[i..end]
+                    .first()
+                    .is_some_and(|&c| is_identifier(c) || c == b'[');
+                if after_name && !name_follows {
+                    self.placeholder(i, start, i, "A name is missing after `.`");
+                }
+            } else if c == b'/' || is_identifier(c) {
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        i
+    }
+
+    // Reads the block params whose `as` is at `start` and whose first `|` is
+    // at `pipe`. Records a placeholder when they have no name, and a `|`
+    // when they are not closed. Returns the offset just after them.
+    fn complete_block_params(&mut self, start: usize, pipe: usize, end: usize) -> usize {
+        let src = self.src;
+        let names = pipe + 1;
+        let missing = "A name is missing in these block params";
+        match src[names..end].iter().position(|&c| c == b'|') {
+            Some(length) => {
+                let close = names + length;
+                if trim_start(&src[names..close]).is_empty() {
+                    self.placeholder(names, start, close + 1, missing);
+                }
+                close + 1
+            }
+            None => {
+                let empty = trim_start(&src[names..end]).is_empty();
+                if empty {
+                    self.placeholder(names, start, end, missing);
+                }
+                self.repairs.push(Repair {
+                    offset: if empty { names } else { end },
+                    text: "|".into(),
+                    start,
+                    end,
+                    message: "These block params are not closed".into(),
+                    placeholder: false,
+                });
+                end
+            }
+        }
     }
 
     // Ends a string in a mustache that was left open, at the end of its line
@@ -697,6 +1035,7 @@ impl<'a> Scanner<'a> {
                 start: quote,
                 end,
                 message: "This string is not closed".into(),
+                placeholder: false,
             });
         }
         Some(end)
@@ -704,8 +1043,11 @@ impl<'a> Scanner<'a> {
 
     // Reads `{{{{name}}}} ... {{{{/name}}}}`.
     fn raw_block(&mut self, open: usize) -> Result<Next, ScanError> {
-        let (end, _) = self.mustache_end(open, open + 4)?;
-        self.raw_content(open, end)
+        let found = self.mustache_end(open, open + 4)?;
+        if found.left_open {
+            self.close_mustache(open, found.end);
+        }
+        self.raw_content(open, found.end)
     }
 
     // Reads raw content from `start` up to the `{{{{/name}}}}` that closes
