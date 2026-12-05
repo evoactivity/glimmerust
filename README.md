@@ -1,8 +1,19 @@
 # glimmerust
 
-Glimmer, in Rust.
+> **Experimental.** This is a spike to support a discussion about fault
+> tolerant templates in Glint. It is not published to npm or crates.io, its
+> API will change, and it may be replaced or abandoned.
 
-This is an experiment. It is not published, and its API will change.
+glimmerust reads Glimmer templates in Rust. Today it does two things.
+
+- It finds where the content of a `<template>` tag ends, so that a
+  `</template>` inside a comment or a string does not end the tag early.
+  content-tag can call it for this.
+- It lists the text to insert into a half typed template so that
+  `@glimmer/syntax` can parse it. Glint uses this to keep completions and
+  errors working while a template is being typed.
+
+It is not a full Glimmer parser.
 
 ## Boundary scanner
 
