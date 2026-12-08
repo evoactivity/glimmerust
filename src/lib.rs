@@ -3,5 +3,6 @@
 mod bindings;
 mod html;
 mod scan;
+pub mod source;
 
 pub use scan::{find_repairs, scan_content, Repair, ScanError, ScanErrorKind, PLACEHOLDER};
