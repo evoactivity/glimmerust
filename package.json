@@ -32,7 +32,9 @@
     "build": "./build.sh",
     "format": "prettier . --write",
     "lint": "prettier . --check && publint",
-    "test": "mocha 'test/node/*.test.js'"
+    "test": "pnpm test:node && pnpm test:upstream",
+    "test:node": "mocha 'test/node/*.test.js'",
+    "test:upstream": "node --import ./test/harness/register.js node_modules/qunit/bin/qunit.js 'test/upstream/**/*-test.ts'"
   },
   "packageManager": "pnpm@10.32.1",
   "devDependencies": {
@@ -40,6 +42,7 @@
     "chai": "^4.5.0",
     "mocha": "^10.8.2",
     "prettier": "^3.10.1",
-    "publint": "^0.2.12"
+    "publint": "^0.2.12",
+    "qunit": "^3.0.0"
   }
 }

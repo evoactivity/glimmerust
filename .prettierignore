@@ -4,3 +4,5 @@ pkg/node/
 pkg/standalone/
 *.md
 pnpm-lock.yaml
+# Copied from the ember.js repository without changes. See test/upstream/README.md.
+test/upstream/
