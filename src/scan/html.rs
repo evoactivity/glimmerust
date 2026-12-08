@@ -6,7 +6,7 @@
 //! being read. Character references are not decoded, because they can never
 //! produce a tag.
 
-use crate::scan::{Repair, PLACEHOLDER};
+use super::repair::{Repair, PLACEHOLDER};
 
 /// How to read a template.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

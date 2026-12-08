@@ -1,331 +1,19 @@
-//! Finds where the content of a content tag such as `<template>` ends.
-//!
-//! The content is read the way `@glimmer/syntax` reads a template. The
-//! Handlebars lexer runs first: every `{{` starts a mustache, a comment or a
-//! raw block, which is read in full. The text between them is read by the
-//! HTML tokenizer in `html.rs`. The content ends at the first end tag with
-//! the content tag's name that is not inside any of those, and is not closing
-//! a nested element with the same name.
+//! The scanner that reads a template the way `@glimmer/syntax` does.
 
-use std::fmt;
-
-use crate::html::{Mode, State, Tag, Tokenizer};
-
-/// Why the end of the content could not be found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScanErrorKind {
-    /// The input ended before the closing tag.
-    MissingClosingTag,
-    /// A nested element with the same name as the content tag was not closed
-    /// before the input ended.
-    UnclosedNestedTag,
-    /// A mustache such as `{{x` was not closed.
-    UnclosedMustache,
-    /// A comment such as `{{!-- x` was not closed.
-    UnclosedMustacheComment,
-    /// A raw block such as `{{{{raw}}}} x` was not closed.
-    UnclosedRawBlock,
-    /// An HTML comment such as `<!-- x` was not closed.
-    UnclosedHtmlComment,
-    /// A quoted attribute value such as `title="x` was not closed.
-    UnclosedAttributeValue,
-}
-
-impl ScanErrorKind {
-    /// A fixed name for the kind, which the JavaScript error has as `code`.
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::MissingClosingTag => "missing-closing-tag",
-            Self::UnclosedNestedTag => "unclosed-nested-tag",
-            Self::UnclosedMustache => "unclosed-mustache",
-            Self::UnclosedMustacheComment => "unclosed-mustache-comment",
-            Self::UnclosedRawBlock => "unclosed-raw-block",
-            Self::UnclosedHtmlComment => "unclosed-html-comment",
-            Self::UnclosedAttributeValue => "unclosed-attribute-value",
-        }
-    }
-}
-
-/// The end of the content could not be found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScanError {
-    pub kind: ScanErrorKind,
-    /// The byte offset where the unclosed part starts. For
-    /// `MissingClosingTag` it is the end of the input.
-    pub offset: usize,
-}
-
-impl ScanError {
-    /// Describes the error without its position. `tag` is the content tag's
-    /// name, which a missing closing tag names.
-    pub fn message(&self, tag: &str) -> String {
-        match self.kind {
-            ScanErrorKind::MissingClosingTag => format!("The closing `</{tag}>` tag is missing"),
-            ScanErrorKind::UnclosedNestedTag => "This nested tag is not closed".into(),
-            ScanErrorKind::UnclosedMustache => "This mustache is not closed".into(),
-            ScanErrorKind::UnclosedMustacheComment => "This comment is not closed".into(),
-            ScanErrorKind::UnclosedRawBlock => "This raw block is not closed".into(),
-            ScanErrorKind::UnclosedHtmlComment => "This HTML comment is not closed".into(),
-            ScanErrorKind::UnclosedAttributeValue => "This attribute value is not closed".into(),
-        }
-    }
-}
-
-impl fmt::Display for ScanError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let message = match self.kind {
-            ScanErrorKind::MissingClosingTag => "The closing tag is missing".into(),
-            _ => self.message(""),
-        };
-        write!(f, "{message} (at byte {})", self.offset)
-    }
-}
-
-impl std::error::Error for ScanError {}
-
-/// Text to insert into a template, to close something that was left open.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Repair {
-    /// The byte offset to insert `text` at.
-    pub offset: usize,
-    pub text: String,
-    /// The byte offset where the part that was left open starts, such as the
-    /// `<` of a tag or the `{{` of a mustache.
-    pub start: usize,
-    /// The byte offset where the part that was left open ends, without any
-    /// whitespace at its end. For an element it is the end of its start tag,
-    /// such as the `>` of `<p>`, and for anything else it is where `text` is
-    /// inserted.
-    pub end: usize,
-    /// Says what was left open, such as ``The `Demo` tag is not closed``.
-    pub message: String,
-    /// Whether `text` is [PLACEHOLDER], which stands for a name or a value
-    /// that was not typed yet, as after the dot of `{{this.`.
-    pub placeholder: bool,
-}
-
-/// The name that is inserted where a name or a value is missing, such as
-/// after the dot of `{{this.`. It is a letter that the Handlebars lexer and
-/// JavaScript both accept in a name, and that is unlikely to be typed.
-pub const PLACEHOLDER: &str = "\u{275}";
-
-/// Finds what a template that is being typed left open, and the text that
-/// would close each part. Inserting every repair, in order, makes the template
-/// readable as far as these repairs go.
-///
-/// This is for a template that `@glimmer/syntax` rejects. A valid template
-/// can contain text that is read here as left open, such as a `<` on a new
-/// line inside a quoted attribute value, so parse the template first and only
-/// repair it when that fails.
-///
-/// It closes a tag where a `<` interrupts it, or where a quoted attribute
-/// value is interrupted by a new line and a tag. It closes a mustache where a
-/// `<` interrupts it, and a string in a mustache at the end of its line. It
-/// closes whatever is still open at the end of the template. A start tag is
-/// closed as self-closing, such as `<Demo @na` with `/>`, so it needs no end
-/// tag.
-///
-/// An element whose end tag is missing, such as `<p>`, is closed just before
-/// the end tag of an element that contains it, or else at the end of the
-/// template. A void element such as `<br>` needs no end tag. A block whose
-/// `{{/name}}` is missing, such as `{{#if x}}`, is closed in the same way.
-///
-/// An end tag with no element to close, such as a `</p>` with no `<p>` before
-/// it, is turned into a comment. It gets two repairs with the same `start`,
-/// `end` and `message`: `<!--` before it and `-->` after it. A `{{/name}}`
-/// with no block to close gets `{{!--` and `--}}`.
-///
-/// A mustache with nothing in it yet, such as `{{` or `{{#`, is turned into a
-/// comment in the same way, or into text with a `\` before it when it is in
-/// an attribute value. A `<` or `</` with no tag name is turned into a
-/// comment.
-///
-/// Where a name or a value is missing, [PLACEHOLDER] is inserted, and the
-/// repair has `placeholder` set. That is after a `.` or an `@` that ends a
-/// path, after the `=` of a hash pair, in a `()` and in block params with no
-/// name. An open `(` and open block params are closed.
-///
-/// ```
-/// let repairs = glimmerust::find_repairs("<Demo @na\n<p>more</p>");
-/// assert_eq!(
-///     repairs,
-///     [glimmerust::Repair {
-///         offset: 10,
-///         text: "/>".into(),
-///         start: 0,
-///         end: 9,
-///         message: "The `Demo` tag is not closed".into(),
-///         placeholder: false,
-///     }]
-/// );
-/// ```
-pub fn find_repairs(template: &str) -> Vec<Repair> {
-    // No end tag has an empty name, so the scan reads the whole template.
-    let mut scanner = Scanner::new(template.as_bytes(), b"", Mode::Repair);
-    let result = scanner.run();
-    let mut repairs = scanner.finish(result.err());
-    let mut previous = None;
-    for repair in &mut repairs {
-        repair.end = repair.start + template[repair.start..repair.end].trim_end().len();
-        // A `{` or a `\` just before an inserted mustache would change how
-        // the mustache is read, as `{` and `{{/if}}` make `{{{/if}}`. An
-        // empty HTML comment keeps them apart.
-        let first_at_offset = previous != Some(repair.offset);
-        previous = Some(repair.offset);
-        let before = template.as_bytes()[..repair.offset].last();
-        if first_at_offset && repair.text.starts_with("{{") && matches!(before, Some(b'{' | b'\\'))
-        {
-            repair.text.insert_str(0, "<!---->");
-        }
-    }
-    repairs
-}
-
-// Void elements, which need no end tag, as `@glimmer/syntax` lists them in
-// `voidMap`.
-const VOID_ELEMENTS: &[&[u8]] = &[
-    b"area", b"base", b"br", b"col", b"command", b"embed", b"hr", b"img", b"input", b"keygen",
-    b"link", b"meta", b"param", b"source", b"track", b"wbr",
-];
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PartKind {
-    Element,
-    Block,
-}
-
-// An element whose start tag has been read and whose end tag has not, or a
-// block such as `{{#if x}}` whose `{{/if}}` has not been read.
-struct OpenPart {
-    kind: PartKind,
-    name: Vec<u8>,
-    start: usize,
-    // The offset just after its start tag or opening mustache.
-    end: usize,
-}
-
-// When collecting repairs, the elements and blocks that are open, and the
-// text that would close the ones that were left open. They are kept in one
-// stack because Glimmer requires them to nest inside each other.
-#[derive(Default)]
-struct OpenParts {
-    open: Vec<OpenPart>,
-    repairs: Vec<Repair>,
-}
-
-impl OpenParts {
-    // Records a tag that was read in full, which ends just before `end`.
-    fn tag(&mut self, tag: &Tag, end: usize) {
-        if !tag.is_end {
-            if !tag.self_closing && !VOID_ELEMENTS.contains(&tag.name.as_slice()) {
-                self.open.push(OpenPart {
-                    kind: PartKind::Element,
-                    name: tag.name.clone(),
-                    start: tag.start,
-                    end,
-                });
-            }
-            return;
-        }
-        self.close(PartKind::Element, &tag.name, tag.start, end);
-    }
-
-    // Records a mustache from `start` to `end` that opens or closes a block.
-    fn block(&mut self, block: Block, start: usize, end: usize) {
-        match block {
-            Block::Open(name) => self.open.push(OpenPart {
-                kind: PartKind::Block,
-                name,
-                start,
-                end,
-            }),
-            Block::Close(name) => self.close(PartKind::Block, &name, start, end),
-        }
-    }
-
-    // Closes the open part with this kind and name that is nearest the top.
-    // Its end tag or `{{/name}}` is from `offset` to `end`. The parts above it
-    // are closed first.
-    //
-    // One that matches no open part is turned into a comment, by inserting
-    // the start of a comment before it and the end of one after it. Nothing
-    // that is inserted could make it close something.
-    fn close(&mut self, kind: PartKind, name: &[u8], offset: usize, end: usize) {
-        let Some(index) = self
-            .open
-            .iter()
-            .rposition(|open| open.kind == kind && open.name == name)
-        else {
-            let name = String::from_utf8_lossy(name);
-            let (open, close, message) = match kind {
-                PartKind::Element => (
-                    "<!--",
-                    "-->",
-                    format!("The `{name}` end tag has no element to close"),
-                ),
-                PartKind::Block => (
-                    "{{!--",
-                    "--}}",
-                    format!("The `{{{{/{name}}}}}` mustache has no block to close"),
-                ),
-            };
-            for (at, text) in [(offset, open), (end, close)] {
-                self.repairs.push(Repair {
-                    offset: at,
-                    text: text.into(),
-                    start: offset,
-                    end,
-                    message: message.clone(),
-                    placeholder: false,
-                });
-            }
-            return;
-        };
-        self.close_above(index + 1, offset);
-        self.open.pop();
-    }
-
-    // Closes every open part.
-    fn close_all(&mut self, offset: usize) {
-        self.close_above(0, offset);
-    }
-
-    // Closes the open parts from `index` up, innermost first, by inserting
-    // the text that closes each one at `offset`.
-    fn close_above(&mut self, index: usize, offset: usize) {
-        for open in self.open.drain(index..).rev() {
-            let name = String::from_utf8_lossy(&open.name);
-            let (text, message) = match open.kind {
-                PartKind::Element => (
-                    format!("</{name}>"),
-                    format!("The `{name}` element is not closed"),
-                ),
-                PartKind::Block => (
-                    format!("{{{{/{name}}}}}"),
-                    format!("The `{name}` block is not closed"),
-                ),
-            };
-            self.repairs.push(Repair {
-                offset,
-                text,
-                start: open.start,
-                end: open.end,
-                message,
-                placeholder: false,
-            });
-        }
-    }
-}
+use super::bytes::*;
+use super::error::*;
+use super::html::{Mode, State, Tokenizer};
+use super::repair::*;
 
 // A mustache that opens or closes a block, with the block's name.
-enum Block {
+pub(super) enum Block {
     Open(Vec<u8>),
     Close(Vec<u8>),
 }
 
 // Reads the block that the mustache at `open` opens or closes, if any, such
 // as `{{#if x}}`, `{{^if x}}` or `{{~/if}}`.
-fn block_at(src: &[u8], open: usize) -> Option<Block> {
+pub(super) fn block_at(src: &[u8], open: usize) -> Option<Block> {
     let mut i = open + 2;
     if src.get(i) == Some(&b'~') {
         i += 1;
@@ -353,7 +41,7 @@ fn block_at(src: &[u8], open: usize) -> Option<Block> {
 // The text that closes the mustache that starts at `open` and was left open
 // at `end`, and where to insert it. A closing brace that was already typed,
 // as in `{{foo}`, is not repeated.
-fn mustache_closing(src: &[u8], open: usize, end: usize) -> (usize, &'static str) {
+pub(super) fn mustache_closing(src: &[u8], open: usize, end: usize) -> (usize, &'static str) {
     let braces = if src[open..].starts_with(b"{{{") {
         "}}}"
     } else {
@@ -373,44 +61,7 @@ fn mustache_closing(src: &[u8], open: usize, end: usize) -> (usize, &'static str
     }
 }
 
-/// Finds where the content of a content tag ends.
-///
-/// `src` is the source that follows the opening tag, such as everything after
-/// `<template>`. `tag` is the name of the content tag, such as `template`.
-/// Returns the length in bytes of the content, which is the offset of the `<`
-/// of the matching closing tag.
-///
-/// ```
-/// let src = "{{!-- </template> --}}<p>hi</p></template> rest";
-/// assert_eq!(glimmerust::scan_content(src, "template"), Ok(31));
-/// ```
-pub fn scan_content(src: &str, tag: &str) -> Result<usize, ScanError> {
-    let strict = Scanner::new(src.as_bytes(), tag.as_bytes(), Mode::Strict).run();
-    let Err(error) = strict else {
-        return strict;
-    };
-    // The template may be being typed, with a tag, an attribute value or a
-    // mustache left open. Scanning again with the rules for that finds the
-    // end in the common cases. Those rules only apply to text that
-    // `@glimmer/syntax` would reject, so they never change the end of a
-    // template it accepts.
-    Scanner::new(src.as_bytes(), tag.as_bytes(), Mode::Recover)
-        .run()
-        // The strict error is usually the better one: it is where the template
-        // stops being readable. But when the second scan gets past it and still
-        // finds no closing tag, the strict scan only failed because it read on
-        // into the code after the template, and the closing tag is what is
-        // missing.
-        .map_err(|recovered| {
-            if recovered.kind == ScanErrorKind::MissingClosingTag {
-                recovered
-            } else {
-                error
-            }
-        })
-}
-
-struct Scanner<'a> {
+pub(super) struct Scanner<'a> {
     src: &'a [u8],
     tag: &'a [u8],
     html: Tokenizer,
@@ -428,7 +79,7 @@ struct Scanner<'a> {
 // What kind of mustache was read, which decides whether it changes the HTML
 // state.
 #[derive(PartialEq, Eq)]
-enum Mustache {
+pub(super) enum Mustache {
     // `{{x}}`, `{{{x}}}` or `{{&x}}`.
     Value,
     // A block such as `{{#if x}}`, `{{else}}` or `{{/if}}`, or a comment.
@@ -436,7 +87,7 @@ enum Mustache {
 }
 
 // Where a mustache ends.
-struct MustacheEnd {
+pub(super) struct MustacheEnd {
     // The offset just after the mustache.
     end: usize,
     // The offset where its content ends, which is where its closing braces
@@ -450,7 +101,7 @@ struct MustacheEnd {
 
 // What a mustache with nothing in it was turned into.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Wrap {
+pub(super) enum Wrap {
     // The mustache has content, so it was left as a mustache.
     None,
     Comment,
@@ -459,7 +110,7 @@ enum Wrap {
 }
 
 // What to do after reading a mustache, comment or raw block.
-enum Next {
+pub(super) enum Next {
     // Carry on reading from this offset.
     Continue(usize),
     // The closing tag was found at this offset.
@@ -467,7 +118,7 @@ enum Next {
 }
 
 impl<'a> Scanner<'a> {
-    fn new(src: &'a [u8], tag: &'a [u8], mode: Mode) -> Self {
+    pub(super) fn new(src: &'a [u8], tag: &'a [u8], mode: Mode) -> Self {
         let closing = match mode {
             Mode::Repair => Vec::new(),
             _ => [b"</", tag].concat(),
@@ -486,7 +137,7 @@ impl<'a> Scanner<'a> {
     // After `run` when repairing, closes whatever is still open at the end of
     // the template, and returns every repair in the order to insert them.
     // `error` is the error from `run`.
-    fn finish(mut self, error: Option<ScanError>) -> Vec<Repair> {
+    pub(super) fn finish(mut self, error: Option<ScanError>) -> Vec<Repair> {
         let src = self.src;
         let end = trim_end(src).len();
         let wrap = match error {
@@ -553,7 +204,7 @@ impl<'a> Scanner<'a> {
         repairs
     }
 
-    fn run(&mut self) -> Result<usize, ScanError> {
+    pub(super) fn run(&mut self) -> Result<usize, ScanError> {
         let src = self.src;
         let mut pos = 0;
         // Where the current piece of Handlebars content started. Backslashes
@@ -1095,132 +746,4 @@ impl<'a> Scanner<'a> {
             error(ScanErrorKind::MissingClosingTag, self.src.len())
         }
     }
-}
-
-fn error(kind: ScanErrorKind, offset: usize) -> ScanError {
-    ScanError { kind, offset }
-}
-
-fn unclosed(open: usize) -> ScanError {
-    error(ScanErrorKind::UnclosedMustache, open)
-}
-
-fn find(src: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    src.get(from..)?
-        .windows(needle.len())
-        .position(|window| window == needle)
-        .map(|i| i + from)
-}
-
-// Returns the offset just after the first of `a` or `b` found from `from`.
-fn find_either(src: &[u8], a: &[u8], b: &[u8], from: usize) -> Option<usize> {
-    let a = find(src, a, from).map(|i| i + a.len());
-    let b = find(src, b, from).map(|i| i + b.len());
-    match (a, b) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    }
-}
-
-// Counts the backslashes, up to two, just before `i` and not before `from`.
-fn backslashes_before(src: &[u8], i: usize, from: usize) -> usize {
-    let available = &src[from..i];
-    if available.ends_with(b"\\\\") {
-        2
-    } else if available.ends_with(b"\\") {
-        1
-    } else {
-        0
-    }
-}
-
-fn trim_end(src: &[u8]) -> &[u8] {
-    let end = src
-        .iter()
-        .rposition(|c| !c.is_ascii_whitespace())
-        .map_or(0, |i| i + 1);
-    &src[..end]
-}
-
-fn trim_start(src: &[u8]) -> &[u8] {
-    let start = src
-        .iter()
-        .position(|c| !c.is_ascii_whitespace())
-        .unwrap_or(src.len());
-    &src[start..]
-}
-
-// Finds the end of a string such as `"a\"b"`, or an escaped name such as
-// `[a\]b]`, that opens at `i`. Returns the offset just after it.
-//
-// The Handlebars lexer matches these with a regular expression like
-// `"(\\"|[^"])*"`. A backslash before the closing character usually escapes
-// it. But if no unescaped closing character follows, the expression matches
-// up to the last escaped one instead, so that is where it ends.
-fn quoted_end(src: &[u8], i: usize, open: u8, close: u8) -> Option<usize> {
-    debug_assert_eq!(src[i], open);
-    let mut last_escaped = None;
-    let mut j = i + 1;
-    while j < src.len() {
-        if src[j] == b'\\' && src.get(j + 1) == Some(&close) {
-            last_escaped = Some(j + 1);
-            j += 2;
-        } else if src[j] == close {
-            return Some(j + 1);
-        } else {
-            j += 1;
-        }
-    }
-    last_escaped.map(|j| j + 1)
-}
-
-// The Handlebars lexer closes a raw block with `{{{{/name}}}}`, where the
-// name is made of identifier characters and `}}}}` follows it at once.
-// Returns the offset just after it.
-fn raw_close_end(src: &[u8], quad: usize) -> Option<usize> {
-    let name_start = quad + 5;
-    let name_len = src[name_start..]
-        .iter()
-        .take_while(|&&c| is_identifier(c))
-        .count();
-    if name_len == 0 {
-        return None;
-    }
-    let close = name_start + name_len;
-    src[close..].starts_with(b"}}}}").then_some(close + 4)
-}
-
-// The characters the Handlebars lexer allows in an identifier: anything
-// except whitespace and `!"#%&'()*+,./;<=>@[\]^`{|}~`.
-fn is_identifier(c: u8) -> bool {
-    !c.is_ascii_whitespace()
-        && !matches!(
-            c,
-            b'!' | b'"'
-                | b'#'
-                | b'%'
-                | b'&'
-                | b'\''
-                | b'('
-                | b')'
-                | b'*'
-                | b'+'
-                | b','
-                | b'.'
-                | b'/'
-                | b';'
-                | b'<'
-                | b'='
-                | b'>'
-                | b'@'
-                | b'['
-                | b'\\'
-                | b']'
-                | b'^'
-                | b'`'
-                | b'{'
-                | b'|'
-                | b'}'
-                | b'~'
-        )
 }
