@@ -6,6 +6,19 @@ pub struct Position {
     pub column: usize,
 }
 
+/// The start and end byte offsets of a part of a template.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Span {
+    pub start: usize,
+    pub end: usize,
+}
+
+impl Span {
+    pub fn new(start: usize, end: usize) -> Span {
+        Span { start, end }
+    }
+}
+
 /// The start and end of a part of a template, as lines and columns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location {

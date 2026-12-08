@@ -1,5 +1,5 @@
 use super::{
-    InvisibleKind, Location, Position, Source, SourceOffset, SourceSlice, BROKEN_LOCATION,
+    InvisibleKind, Location, Position, Source, SourceOffset, SourceSlice, Span, BROKEN_LOCATION,
 };
 
 /// A part of a template.
@@ -30,6 +30,15 @@ pub enum SerializedSpan {
     Synthetic(String),
     NonExistent,
     Broken,
+}
+
+impl From<Span> for SourceSpan {
+    fn from(span: Span) -> SourceSpan {
+        SourceSpan::Char {
+            start: span.start,
+            end: span.end,
+        }
+    }
 }
 
 impl SourceSpan {
