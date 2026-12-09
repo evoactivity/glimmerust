@@ -142,7 +142,7 @@ impl Converter<'_> {
 
     /// The text of a template between its expressions, from its span
     /// without the delimiters.
-    fn make_template_element(&self, span: Span, tail: bool) -> TemplateElement {
+    pub(super) fn make_template_element(&self, span: Span, tail: bool) -> TemplateElement {
         let text = &self.source[span.start as usize..span.end as usize];
         let raw = if text.contains('\r') {
             Text::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))

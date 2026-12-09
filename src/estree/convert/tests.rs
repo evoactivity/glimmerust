@@ -116,24 +116,33 @@ fn keeps_template_errors() {
 
 #[test]
 fn marks_unconverted_nodes() {
-    let source = "foo();\n";
-    let file = parse_file(source, FileKind::Gjs);
+    // JSX cannot be in gjs and gts files, so it stays unconverted. Biome only
+    // gives JSX nodes for a JSX file, so the node comes from parsing one.
+    let source = "x = <div />;\n";
+    let file = parse_file("", FileKind::Gjs);
     let converter = Converter {
         file: &file,
         source,
         is_ts: false,
     };
-    let Some(node) = file
-        .root
+    let jsx = biome_js_parser::parse(
+        source,
+        biome_languages::javascript::JsFileSource::jsx(),
+        biome_js_parser::JsParserOptions::default(),
+    );
+    let Some(node) = jsx
         .syntax()
         .descendants()
-        .find(|node| node.kind() == biome_js_syntax::JsSyntaxKind::JS_CALL_EXPRESSION)
+        .find(|node| node.kind() == biome_js_syntax::JsSyntaxKind::JSX_SELF_CLOSING_ELEMENT)
     else {
-        panic!("expected a call");
+        panic!("expected a JSX element");
     };
-    let call = converter.unconverted(&node);
-    assert_eq!(get_text(source, &call.biome_kind), "JS_CALL_EXPRESSION");
-    assert_eq!(call.span, Span::new(0, 5));
+    let element = converter.unconverted(&node);
+    assert_eq!(
+        get_text(source, &element.biome_kind),
+        "JSX_SELF_CLOSING_ELEMENT"
+    );
+    assert_eq!(element.span, Span::new(4, 11));
 }
 
 #[test]

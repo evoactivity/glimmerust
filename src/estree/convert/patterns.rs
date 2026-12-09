@@ -185,7 +185,7 @@ impl Converter<'_> {
             return pattern;
         };
         let node_span = self.span(node);
-        let start = get_pattern_span(&pattern).map_or(node_span.start, |span| span.start);
+        let start = get_pattern_span(&pattern).start;
         Pattern::Assignment(Box::new(AssignmentPattern {
             decorators: Vec::new(),
             left: pattern,
@@ -560,19 +560,16 @@ fn make_assignment_rest(argument: AssignmentTarget, span: Span) -> AssignmentRes
 }
 
 /// The span of a pattern, which can be a stand-in or a placeholder.
-pub(super) fn get_pattern_span(pattern: &Pattern) -> Option<Span> {
+pub(super) fn get_pattern_span(pattern: &Pattern) -> Span {
     match pattern {
-        Pattern::Identifier(node) => Some(node.span),
-        Pattern::Object(node) => Some(node.span),
-        Pattern::Array(node) => Some(node.span),
-        Pattern::Rest(node) => Some(node.span),
-        Pattern::Assignment(node) => Some(node.span),
-        Pattern::Recovered(node) => Some(node.span),
-        Pattern::Unconverted(node) => Some(node.span),
-        // The classes family adds `TSParameterProperty`, which is never
-        // inside another pattern.
-        #[allow(unreachable_patterns, reason = "the classes family adds variants")]
-        _ => None,
+        Pattern::Identifier(node) => node.span,
+        Pattern::Object(node) => node.span,
+        Pattern::Array(node) => node.span,
+        Pattern::Rest(node) => node.span,
+        Pattern::Assignment(node) => node.span,
+        Pattern::Recovered(node) => node.span,
+        Pattern::Unconverted(node) => node.span,
+        Pattern::ParameterProperty(node) => node.span,
     }
 }
 

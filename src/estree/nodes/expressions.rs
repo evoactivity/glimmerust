@@ -8,6 +8,11 @@ use super::{
     TsTypeParameterInstantiation, Unconverted,
 };
 use crate::estree::values::{Span, Text};
+// The TS types family's expressions.
+use super::{
+    TsAsExpression, TsInstantiationExpression, TsNonNullExpression, TsSatisfiesExpression,
+    TsTypeAssertion,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Expression {
@@ -56,6 +61,11 @@ pub enum Expression {
     // Classes family: add variants here.
     Class(Box<ClassExpression>),
     // TS types family: add variants here.
+    TsAs(Box<TsAsExpression>),
+    TsSatisfies(Box<TsSatisfiesExpression>),
+    TsNonNull(Box<TsNonNullExpression>),
+    TsTypeAssertion(Box<TsTypeAssertion>),
+    TsInstantiation(Box<TsInstantiationExpression>),
     Recovered(Box<RecoveredIdentifier>),
     RecoveredSequence(Box<RecoveredSequence>),
     Unconverted(Box<Unconverted>),

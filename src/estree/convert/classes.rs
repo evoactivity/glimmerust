@@ -441,7 +441,7 @@ impl Converter<'_> {
                 })
             }
             AnyJsClassMember::TsIndexSignatureClassMember(signature) => {
-                self.convert_index_signature(signature)
+                self.convert_class_index_signature(signature)
             }
             AnyJsClassMember::JsStaticInitializationBlockClassMember(block) => {
                 ClassElement::StaticBlock(Box::new(StaticBlock {
@@ -723,7 +723,10 @@ impl Converter<'_> {
     }
 
     /// `[key: string]: T`. The parameter's span covers its annotation.
-    fn convert_index_signature(&self, signature: &TsIndexSignatureClassMember) -> ClassElement {
+    fn convert_class_index_signature(
+        &self,
+        signature: &TsIndexSignatureClassMember,
+    ) -> ClassElement {
         let node = signature.syntax();
         let modifiers = self.convert_modifiers(signature.modifiers().syntax());
         let parameter = self.convert_required(signature.parameter(), node, 2, |parameter| {

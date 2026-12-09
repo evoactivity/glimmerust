@@ -1,5 +1,7 @@
 import chai from "chai";
 import { glimmerVisitorKeys, parseFile } from "glimmerust/gjs";
+import { startReading, stopReading } from "../../js/parser/reader.js";
+import { readUnconverted } from "../../js/estree/read-nodes.js";
 
 const { expect } = chai;
 
@@ -185,16 +187,27 @@ describe("parseFile", function () {
     expect(file.comments).to.deep.equal([]);
   });
 
-  it("marks nodes it cannot convert yet", function () {
-    const [declaration] = parseFile("let x: number;", { filename: "a.gts" })
-      .program.body;
-    const annotation = declaration.declarations[0].id.typeAnnotation;
-    expect(annotation.typeAnnotation).to.deep.equal({
-      type: "Unconverted",
-      biomeKind: "TS_NUMBER_TYPE",
-      start: 7,
-      end: 13,
-    });
+  it("reads a node with no conversion as Unconverted", function () {
+    // No gjs or gts input gives one, as JSX cannot be in these files, so the
+    // reader gets the record that the writer gives for a JSX element.
+    const kind = new TextEncoder().encode("JSX_SELF_CLOSING_ELEMENT");
+    const memory = new ArrayBuffer(4 + kind.length + 8);
+    const view = new DataView(memory);
+    view.setUint32(0, kind.length, true);
+    new Uint8Array(memory).set(kind, 4);
+    view.setUint32(4 + kind.length, 4, true);
+    view.setUint32(8 + kind.length, 11, true);
+    startReading(memory, 0, null);
+    try {
+      expect(readUnconverted()).to.deep.equal({
+        type: "Unconverted",
+        biomeKind: "JSX_SELF_CLOSING_ELEMENT",
+        start: 4,
+        end: 11,
+      });
+    } finally {
+      stopReading();
+    }
   });
 
   it("reads regular expressions and BigInts as values", function () {
@@ -240,5 +253,20 @@ describe("parseFile", function () {
       start: 64,
       end: 70,
     });
+  });
+
+  it("gives mapped type modifiers oxc-parser's values", function () {
+    const source =
+      "let a: { [K in T]: V }; let b: { readonly [K in T]?: V }; let c: { -readonly [K in T]+?: V };";
+    const types = parseFile(source, { filename: "a.gts" }).program.body.map(
+      (statement) => statement.declarations[0].id.typeAnnotation.typeAnnotation,
+    );
+    expect(
+      types.map(({ optional, readonly }) => [optional, readonly]),
+    ).to.deep.equal([
+      [false, null],
+      [true, true],
+      ["+", "-"],
+    ]);
   });
 });

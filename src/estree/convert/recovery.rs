@@ -15,7 +15,7 @@
 //! statements or class members each template becomes an item before the
 //! stand-in, and in a slot for one statement, expression, object member or
 //! class member the stand-in holds them. A binding, assignment target,
-//! parameter, type or specifier slot drops them.
+//! parameter, type, type member or specifier slot drops them.
 
 use biome_js_syntax::JsSyntaxNode;
 use biome_rowan::SyntaxSlot;
@@ -268,6 +268,28 @@ impl RecoverSlot for TsType {
         TsType::Recovered(Box::new(RecoveredTsType {
             type_name: make_identifier(recovery, span),
             type_arguments: None,
+            recovered: recovery.to_text(),
+            span,
+        }))
+    }
+}
+
+impl RecoverSlot for TsTypeName {
+    fn recover(recovery: Recovery, span: Span, _templates: Vec<GlimmerTemplate>) -> Self {
+        TsTypeName::Recovered(Box::new(make_identifier(recovery, span)))
+    }
+}
+
+impl RecoverSlot for TsSignature {
+    fn recover(recovery: Recovery, span: Span, _templates: Vec<GlimmerTemplate>) -> Self {
+        TsSignature::Recovered(Box::new(RecoveredTsSignature {
+            computed: false,
+            optional: false,
+            readonly: false,
+            key: make_identifier(recovery, span),
+            type_annotation: None,
+            accessibility: None,
+            r#static: false,
             recovered: recovery.to_text(),
             span,
         }))
@@ -590,6 +612,10 @@ mod tests {
         assert!(matches!(
             Pattern::recover(Recovery::Bogus, span, templates()),
             Pattern::Recovered(_)
+        ));
+        assert!(matches!(
+            TsSignature::recover(Recovery::Bogus, span, templates()),
+            TsSignature::Recovered(signature) if signature.span == span
         ));
     }
 }

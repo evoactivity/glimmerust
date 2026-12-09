@@ -467,8 +467,8 @@ impl Converter<'_> {
         }))
     }
 
-    /// The key of an object member, from its name in `slot`.
-    fn convert_member_key(
+    /// The key of an object member or type member, from its name in `slot`.
+    pub(super) fn convert_member_key(
         &self,
         name: SyntaxResult<AnyJsObjectMemberName>,
         member: &JsSyntaxNode,

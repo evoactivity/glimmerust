@@ -391,11 +391,7 @@ impl Converter<'_> {
                 .type_parameters
                 .as_ref()
                 .map(|parameters| self.convert_type_parameters(parameters)),
-            // Missing parentheses give no parameters.
-            params: parts.parameters.as_ref().map_or_else(
-                |_| Vec::new(),
-                |parameters| self.convert_parameters(parameters),
-            ),
+            params: self.convert_parameter_list(&parts.parameters),
             return_type: parts
                 .return_type
                 .as_ref()
@@ -421,6 +417,18 @@ impl Converter<'_> {
             body: statements,
             span: self.span(body.syntax()),
         }
+    }
+
+    /// The parameters of a function, a function type or a signature.
+    /// Missing parentheses give no parameters.
+    pub(super) fn convert_parameter_list(
+        &self,
+        parameters: &SyntaxResult<JsParameters>,
+    ) -> Vec<Pattern> {
+        parameters.as_ref().map_or_else(
+            |_| Vec::new(),
+            |parameters| self.convert_parameters(parameters),
+        )
     }
 
     fn convert_parameters(&self, parameters: &JsParameters) -> Vec<Pattern> {
@@ -510,7 +518,7 @@ impl Converter<'_> {
         let annotation_end = type_annotation
             .as_ref()
             .map(|annotation| annotation.span.end);
-        let pattern_span = get_pattern_span(&pattern).unwrap_or(span);
+        let pattern_span = get_pattern_span(&pattern);
         let Some(initializer) = parameter.initializer() else {
             let pattern_span = if optional {
                 Span {

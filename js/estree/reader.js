@@ -82,3 +82,19 @@ export function createRegExp(regex) {
     return null;
   }
 }
+
+/**
+ * Sets a TSMappedType's `optional` and `readonly` to oxc-parser's values.
+ * The transfer gives each as a string: `""` for no modifier, `"true"` for
+ * one with no sign, or the sign, `"+"` or `"-"`. With no modifier,
+ * `optional` is `false` and `readonly` is `null`.
+ */
+export function setMappedTypeModifiers(node) {
+  node.optional = readMappedTypeModifier(node.optional, false);
+  node.readonly = readMappedTypeModifier(node.readonly, null);
+}
+
+function readMappedTypeModifier(text, none) {
+  if (text === "") return none;
+  return text === "true" ? true : text;
+}
