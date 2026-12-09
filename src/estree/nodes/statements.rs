@@ -1,8 +1,10 @@
 //! Statements and declarations.
 
 use super::{
-    ClassDeclaration, Directive, ExportDefaultDeclaration, ExportNamedDeclaration, Expression,
-    GlimmerTemplate, ImportDeclaration, Pattern, RecoveredBlock, RecoveredStatement, Unconverted,
+    AssignmentTarget, ClassDeclaration, Directive, ExportAllDeclaration, ExportDefaultDeclaration,
+    ExportNamedDeclaration, Expression, GlimmerTemplate, Identifier, ImportDeclaration, Pattern,
+    RecoveredBlock, RecoveredStatement, TsExportAssignment, TsImportEqualsDeclaration,
+    TsNamespaceExportDeclaration, Unconverted,
 };
 use crate::estree::values::{Span, Text};
 
@@ -19,7 +21,27 @@ pub enum Statement {
     /// template in place of its expression statement.
     GlimmerTemplate(Box<GlimmerTemplate>),
     // Statements family: add variants here.
+    Block(Box<BlockStatement>),
+    If(Box<IfStatement>),
+    For(Box<ForStatement>),
+    ForIn(Box<ForInStatement>),
+    ForOf(Box<ForOfStatement>),
+    While(Box<WhileStatement>),
+    DoWhile(Box<DoWhileStatement>),
+    Switch(Box<SwitchStatement>),
+    Try(Box<TryStatement>),
+    Throw(Box<ThrowStatement>),
+    Return(Box<ReturnStatement>),
+    Break(Box<BreakStatement>),
+    Continue(Box<ContinueStatement>),
+    Labeled(Box<LabeledStatement>),
+    Empty(Box<EmptyStatement>),
+    Debugger(Box<DebuggerStatement>),
+    With(Box<WithStatement>),
     // Modules family: add variants here.
+    ExportAll(Box<ExportAllDeclaration>),
+    TsExportAssignment(Box<TsExportAssignment>),
+    TsNamespaceExport(Box<TsNamespaceExportDeclaration>),
     Recovered(Box<RecoveredStatement>),
     RecoveredBlock(Box<RecoveredBlock>),
     Unconverted(Box<Unconverted>),
@@ -43,6 +65,7 @@ pub enum Declaration {
     // Functions family: add variants here.
     // TS declarations family: add variants here.
     // Modules family: add variants here.
+    TsImportEquals(Box<TsImportEqualsDeclaration>),
     Recovered(Box<RecoveredStatement>),
     Unconverted(Box<Unconverted>),
 }
@@ -63,5 +86,158 @@ pub struct VariableDeclarator {
     pub init: Option<Expression>,
     #[cfg_attr(any(), transfer(ts))]
     pub definite: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlockStatement {
+    pub body: Vec<Statement>,
+    pub span: Span,
+}
+
+/// A slot that holds a block, such as the body of a `try` or a `catch`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Block {
+    Block(Box<BlockStatement>),
+    Recovered(Box<RecoveredBlock>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct IfStatement {
+    pub test: Expression,
+    pub consequent: Statement,
+    pub alternate: Option<Statement>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ForStatement {
+    pub init: Option<ForInit>,
+    pub test: Option<Expression>,
+    pub update: Option<Expression>,
+    pub body: Statement,
+    pub span: Span,
+}
+
+/// The first part of `for (;;)`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ForInit {
+    Variable(Box<VariableDeclaration>),
+    Expression(Expression),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ForInStatement {
+    pub left: ForLeft,
+    pub right: Expression,
+    pub body: Statement,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ForOfStatement {
+    pub r#await: bool,
+    pub left: ForLeft,
+    pub right: Expression,
+    pub body: Statement,
+    pub span: Span,
+}
+
+/// The left side of `for (x in y)` or `for (x of y)`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ForLeft {
+    Variable(Box<VariableDeclaration>),
+    Target(AssignmentTarget),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WhileStatement {
+    pub test: Expression,
+    pub body: Statement,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DoWhileStatement {
+    pub body: Statement,
+    pub test: Expression,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SwitchStatement {
+    pub discriminant: Expression,
+    pub cases: Vec<SwitchCase>,
+    pub span: Span,
+}
+
+/// A `case` clause, or the `default` clause, whose `test` is `None`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SwitchCase {
+    pub test: Option<Expression>,
+    pub consequent: Vec<Statement>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TryStatement {
+    pub block: Block,
+    pub handler: Option<CatchClause>,
+    pub finalizer: Option<Block>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CatchClause {
+    pub param: Option<Pattern>,
+    pub body: Block,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThrowStatement {
+    pub argument: Expression,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReturnStatement {
+    pub argument: Option<Expression>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BreakStatement {
+    pub label: Option<Identifier>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContinueStatement {
+    pub label: Option<Identifier>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LabeledStatement {
+    pub label: Identifier,
+    pub body: Statement,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EmptyStatement {
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DebuggerStatement {
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WithStatement {
+    pub object: Expression,
+    pub body: Statement,
     pub span: Span,
 }

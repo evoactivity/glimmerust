@@ -90,7 +90,7 @@ impl Converter<'_> {
                 let items = module.items();
                 is_module |= items
                     .iter()
-                    .any(|item| statements::is_module_declaration(&item));
+                    .any(|item| statements::has_module_syntax(&item));
                 first_start = first_start.or_else(|| self.get_first_token_start(items.syntax()));
                 body.extend(self.convert_module_items(&items));
             }

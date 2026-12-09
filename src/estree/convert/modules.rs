@@ -1,17 +1,17 @@
 //! Imports and exports.
 
 use biome_js_syntax::{
-    AnyJsBinding, AnyJsCombinedSpecifier, AnyJsDeclarationClause, AnyJsExportClause,
-    AnyJsExportDefaultDeclaration, AnyJsExportNamedSpecifier, AnyJsImportAssertionEntry,
-    AnyJsImportClause, AnyJsLiteralExportName, AnyJsModuleSource, AnyJsNamedImportSpecifier,
-    JsDefaultImportSpecifier, JsExport, JsImport, JsImportAssertion, JsNamedImportSpecifiers,
-    JsNamespaceImportSpecifier, JsReferenceIdentifier, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken,
-    TsImportEqualsDeclaration,
+    AnyJsBinding, AnyJsBindingPattern, AnyJsCombinedSpecifier, AnyJsDeclarationClause,
+    AnyJsExportClause, AnyJsExportDefaultDeclaration, AnyJsExportNamedSpecifier,
+    AnyJsImportAssertionEntry, AnyJsImportClause, AnyJsLiteralExportName, AnyJsModuleSource,
+    AnyJsNamedImportSpecifier, AnyTsModuleReference, AnyTsName, JsDefaultImportSpecifier, JsExport,
+    JsImport, JsImportAssertion, JsName, JsNamedImportSpecifiers, JsNamespaceImportSpecifier,
+    JsReferenceIdentifier, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken, TsImportEqualsDeclaration,
 };
-use biome_rowan::{AstNode, AstSeparatedList, SyntaxResult};
+use biome_rowan::{AstNode, AstNodeList, AstSeparatedList, SyntaxResult};
 
 use super::{Converter, RecoverSlot};
-use crate::estree::nodes::*;
+use crate::estree::nodes::{self, *};
 use crate::estree::values::Text;
 
 /// The parts of an import clause, which differ in which ones they have.
@@ -252,20 +252,19 @@ impl Converter<'_> {
 
     /// The source of an import or export, or the stand-in for the whole
     /// statement when the source is missing.
-    fn convert_module_source(
+    fn convert_module_source<Recovered: RecoverSlot>(
         &self,
         source: SyntaxResult<AnyJsModuleSource>,
         parent: &JsSyntaxNode,
         slot: usize,
-    ) -> Result<StringLiteral, Statement> {
+    ) -> Result<StringLiteral, Recovered> {
         match source.map_err(|_| self.missing(parent, slot))? {
             AnyJsModuleSource::JsModuleSource(source) => match source.value_token() {
                 Ok(token) => Ok(self.make_string_literal(&token)),
                 Err(_) => Err(self.missing(source.syntax(), 0)),
             },
-            AnyJsModuleSource::JsMetavariable(source) => {
-                Err(Statement::Unconverted(self.unconverted(source.syntax())))
-            }
+            // Only in GritQL patterns.
+            AnyJsModuleSource::JsMetavariable(source) => Err(self.bogus(source.syntax())),
         }
     }
 
@@ -299,8 +298,36 @@ impl Converter<'_> {
             .collect()
     }
 
+    /// An export. Its span starts at `export`, after any decorators, which
+    /// oxc gives to the class that follows.
     pub(super) fn convert_export(&self, export: &JsExport) -> Statement {
-        let span = self.span(export.syntax());
+        let mut statement = self.convert_export_clause(export);
+        let decorators = export.decorators();
+        if !decorators.is_empty() {
+            let decorators = self.convert_decorators(&decorators);
+            let class = match &mut statement {
+                Statement::ExportNamed(export) => match &mut export.declaration {
+                    Some(Declaration::Class(class)) => Some(class),
+                    _ => None,
+                },
+                Statement::ExportDefault(export) => match &mut export.declaration {
+                    ExportDefaultValue::Declaration(Declaration::Class(class)) => Some(class),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(class) = class {
+                class.decorators.splice(0..0, decorators);
+            }
+        }
+        statement
+    }
+
+    fn convert_export_clause(&self, export: &JsExport) -> Statement {
+        let mut span = self.span(export.syntax());
+        if let Ok(token) = export.export_token() {
+            span.start = self.token_span(&token).start;
+        }
         let Ok(clause) = export.export_clause() else {
             return self.missing(export.syntax(), 2);
         };
@@ -451,14 +478,102 @@ impl Converter<'_> {
                     span,
                 }))
             }
-            // Modules family.
-            AnyJsExportClause::JsExportFromClause(_)
-            | AnyJsExportClause::TsExportAsNamespaceClause(_)
-            | AnyJsExportClause::TsExportAssignmentClause(_)
-            | AnyJsExportClause::TsExportDeclareClause(_) => {
-                Statement::Unconverted(self.unconverted(export.syntax()))
+            AnyJsExportClause::JsExportFromClause(clause) => {
+                let exported = match clause.export_as() {
+                    Some(export_as) => match self.convert_export_name(
+                        export_as.exported_name(),
+                        export_as.syntax(),
+                        1,
+                    ) {
+                        Ok(exported) => Some(exported),
+                        Err(recovered) => return recovered,
+                    },
+                    None => None,
+                };
+                let source = match self.convert_module_source(clause.source(), clause.syntax(), 4) {
+                    Ok(source) => source,
+                    Err(statement) => return statement,
+                };
+                Statement::ExportAll(Box::new(ExportAllDeclaration {
+                    exported,
+                    source,
+                    attributes: self.convert_import_attributes(clause.assertion()),
+                    export_kind: self.get_import_kind(clause.type_token()),
+                    span,
+                }))
+            }
+            AnyJsExportClause::TsExportAssignmentClause(clause) => {
+                Statement::TsExportAssignment(Box::new(TsExportAssignment {
+                    expression: self.convert_required_expression(
+                        clause.expression(),
+                        clause.syntax(),
+                        1,
+                    ),
+                    span,
+                }))
+            }
+            AnyJsExportClause::TsExportAsNamespaceClause(clause) => {
+                let id = match self.convert_name(clause.name(), clause.syntax(), 2) {
+                    Ok(id) => id,
+                    Err(recovered) => return recovered,
+                };
+                Statement::TsNamespaceExport(Box::new(TsNamespaceExportDeclaration { id, span }))
+            }
+            AnyJsExportClause::TsExportDeclareClause(clause) => {
+                // oxc gives `"type"` for every `declare` export.
+                let declaration = match clause.declaration() {
+                    Ok(declaration) => {
+                        let mut declaration = self.convert_declaration_clause(&declaration);
+                        self.mark_declare(&mut declaration, self.span(clause.syntax()).start);
+                        declaration
+                    }
+                    Err(_) => self.missing(clause.syntax(), 1),
+                };
+                Statement::ExportNamed(Box::new(ExportNamedDeclaration {
+                    declaration: Some(declaration),
+                    specifiers: Vec::new(),
+                    source: None,
+                    export_kind: Text::Owned("type".into()),
+                    attributes: Vec::new(),
+                    span,
+                }))
             }
         }
+    }
+
+    /// Sets `declare: true` on a declaration after `declare`, and starts
+    /// its span at `declare`, as oxc does.
+    fn mark_declare(&self, declaration: &mut Declaration, start: u32) {
+        match declaration {
+            Declaration::Variable(variable) => {
+                variable.declare = true;
+                variable.span.start = start;
+            }
+            Declaration::Class(class) => {
+                class.declare = true;
+                class.span.start = start;
+            }
+            // The other families' declarations stay placeholders until
+            // they convert them.
+            Declaration::TsImportEquals(_)
+            | Declaration::Recovered(_)
+            | Declaration::Unconverted(_) => {}
+        }
+    }
+
+    /// An identifier from a name, or the stand-in for the whole statement
+    /// when the name is missing.
+    fn convert_name<Recovered: RecoverSlot>(
+        &self,
+        name: SyntaxResult<JsName>,
+        parent: &JsSyntaxNode,
+        slot: usize,
+    ) -> Result<Identifier, Recovered> {
+        let name = name.map_err(|_| self.missing(parent, slot))?;
+        let token = name
+            .value_token()
+            .map_err(|_| self.missing(name.syntax(), 0))?;
+        Ok(self.make_identifier(&token))
     }
 
     /// The declaration after `export`.
@@ -532,11 +647,262 @@ impl Converter<'_> {
         }
     }
 
-    /// `import a = require("b")` or `import a = b.c`.
+    /// `import a = require("b")` or `import a = b.c`. A missing part of
+    /// the reference gives the stand-in for the whole declaration, as a
+    /// missing import source does.
     pub(super) fn convert_import_equals(
         &self,
         declaration: &TsImportEqualsDeclaration,
     ) -> Declaration {
-        Declaration::Unconverted(self.unconverted(declaration.syntax()))
+        let node = declaration.syntax();
+        let id = self.convert_required(declaration.id(), node, 2, |binding| {
+            self.convert_binding_pattern(&AnyJsBindingPattern::AnyJsBinding(binding.clone()))
+        });
+        let module_reference = match self.convert_module_reference(declaration) {
+            Ok(reference) => reference,
+            Err(recovered) => return recovered,
+        };
+        Declaration::TsImportEquals(Box::new(nodes::TsImportEqualsDeclaration {
+            id,
+            module_reference,
+            import_kind: self.get_import_kind(declaration.type_token()),
+            span: self.span(node),
+        }))
+    }
+
+    fn convert_module_reference(
+        &self,
+        declaration: &TsImportEqualsDeclaration,
+    ) -> Result<TsModuleReference, Declaration> {
+        let reference = declaration
+            .module_reference()
+            .map_err(|_| self.missing(declaration.syntax(), 4))?;
+        Ok(match reference {
+            AnyTsModuleReference::TsExternalModuleReference(reference) => {
+                let expression =
+                    self.convert_module_source(reference.source(), reference.syntax(), 2)?;
+                TsModuleReference::External(Box::new(TsExternalModuleReference {
+                    expression,
+                    span: self.span(reference.syntax()),
+                }))
+            }
+            AnyTsModuleReference::AnyTsName(name) => match self.convert_entity_name(&name)? {
+                TsModuleEntityName::Identifier(identifier) => {
+                    TsModuleReference::Identifier(identifier)
+                }
+                TsModuleEntityName::QualifiedName(name) => TsModuleReference::QualifiedName(name),
+            },
+        })
+    }
+
+    /// `a` or `a.b.c` after `import x =`.
+    fn convert_entity_name(&self, name: &AnyTsName) -> Result<TsModuleEntityName, Declaration> {
+        match name {
+            AnyTsName::JsReferenceIdentifier(reference) => {
+                let token = reference
+                    .value_token()
+                    .map_err(|_| self.missing(reference.syntax(), 0))?;
+                Ok(TsModuleEntityName::Identifier(Box::new(
+                    self.make_identifier(&token),
+                )))
+            }
+            AnyTsName::TsQualifiedName(qualified) => {
+                let node = qualified.syntax();
+                let left = qualified.left().map_err(|_| self.missing(node, 0))?;
+                Ok(TsModuleEntityName::QualifiedName(Box::new(
+                    TsModuleQualifiedName {
+                        left: self.convert_entity_name(&left)?,
+                        right: self.convert_name(qualified.right(), node, 2)?,
+                        span: self.span(node),
+                    },
+                )))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::estree::convert::convert_file;
+    use crate::estree::values::Span;
+    use crate::gjs::{parse_file, FileKind};
+
+    fn convert(source: &str, kind: FileKind) -> Program {
+        convert_file(&parse_file(source, kind), source).program
+    }
+
+    fn get_text<'a>(source: &'a str, text: &'a Text) -> &'a str {
+        match text {
+            Text::Source(span) => &source[span.start as usize..span.end as usize],
+            Text::Owned(text) => text,
+        }
+    }
+
+    fn get_source(source: &str, span: Span) -> &str {
+        &source[span.start as usize..span.end as usize]
+    }
+
+    fn assert_recovered(statement: &Statement, span: Span) {
+        match statement {
+            Statement::Recovered(statement) => {
+                assert_eq!(get_text("", &statement.recovered), "missing");
+                assert_eq!(statement.span, span);
+            }
+            other => panic!("expected a recovered statement, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn converts_export_all() {
+        let source = "export * from 'a';\nexport type * as b from 'c' with { type: 'json' };\nexport * as 'd e' from 'f';";
+        let program = convert(source, FileKind::Gts);
+        let Statement::ExportAll(export) = &program.body[0] else {
+            panic!("expected an export all");
+        };
+        assert!(export.exported.is_none());
+        assert_eq!(get_text(source, &export.export_kind), "value");
+        assert_eq!(get_source(source, export.span), "export * from 'a';");
+        let Statement::ExportAll(export) = &program.body[1] else {
+            panic!("expected an export all");
+        };
+        assert!(
+            matches!(&export.exported, Some(ModuleExportName::Identifier(name)) if get_text(source, &name.name) == "b")
+        );
+        assert_eq!(get_text(source, &export.export_kind), "type");
+        assert_eq!(export.attributes.len(), 1);
+        let Statement::ExportAll(export) = &program.body[2] else {
+            panic!("expected an export all");
+        };
+        assert!(
+            matches!(&export.exported, Some(ModuleExportName::String(name)) if get_text(source, &name.value) == "d e")
+        );
+    }
+
+    #[test]
+    fn converts_typescript_exports() {
+        let source = "export = a;\nexport as namespace B;\nexport declare const c: number;";
+        let program = convert(source, FileKind::Gts);
+        let Statement::TsExportAssignment(assignment) = &program.body[0] else {
+            panic!("expected an export assignment");
+        };
+        assert_eq!(get_source(source, assignment.span), "export = a;");
+        assert!(matches!(&assignment.expression, Expression::Identifier(_)));
+        let Statement::TsNamespaceExport(namespace) = &program.body[1] else {
+            panic!("expected a namespace export");
+        };
+        assert_eq!(get_text(source, &namespace.id.name), "B");
+        let Statement::ExportNamed(export) = &program.body[2] else {
+            panic!("expected a named export");
+        };
+        assert_eq!(get_text(source, &export.export_kind), "type");
+        let Some(Declaration::Variable(declaration)) = &export.declaration else {
+            panic!("expected a variable declaration");
+        };
+        assert!(declaration.declare);
+        // The declaration starts at `declare`, as oxc's does.
+        assert_eq!(
+            get_source(source, declaration.span),
+            "declare const c: number;"
+        );
+    }
+
+    #[test]
+    fn converts_import_equals() {
+        let source = "import a = require('b');\nimport type c = d.e.f;\nexport import g = h;";
+        let program = convert(source, FileKind::Gts);
+        let Statement::Declaration(Declaration::TsImportEquals(import)) = &program.body[0] else {
+            panic!("expected an import equals");
+        };
+        assert!(matches!(&import.id, Pattern::Identifier(id) if get_text(source, &id.name) == "a"));
+        assert_eq!(get_text(source, &import.import_kind), "value");
+        let TsModuleReference::External(reference) = &import.module_reference else {
+            panic!("expected an external reference");
+        };
+        assert_eq!(get_source(source, reference.span), "require('b')");
+        assert_eq!(get_text(source, &reference.expression.value), "b");
+        let Statement::Declaration(Declaration::TsImportEquals(import)) = &program.body[1] else {
+            panic!("expected an import equals");
+        };
+        assert_eq!(get_text(source, &import.import_kind), "type");
+        let TsModuleReference::QualifiedName(name) = &import.module_reference else {
+            panic!("expected a qualified name");
+        };
+        assert_eq!(get_source(source, name.span), "d.e.f");
+        assert_eq!(get_text(source, &name.right.name), "f");
+        let TsModuleEntityName::QualifiedName(left) = &name.left else {
+            panic!("expected a qualified name");
+        };
+        assert!(
+            matches!(&left.left, TsModuleEntityName::Identifier(id) if get_text(source, &id.name) == "d")
+        );
+        let Statement::ExportNamed(export) = &program.body[2] else {
+            panic!("expected a named export");
+        };
+        assert!(matches!(
+            &export.declaration,
+            Some(Declaration::TsImportEquals(import))
+                if matches!(&import.module_reference, TsModuleReference::Identifier(_))
+        ));
+    }
+
+    #[test]
+    fn gives_decorators_before_export_to_the_class() {
+        let source = "@a export @b class A {}\n@c export default class {}";
+        let program = convert(source, FileKind::Gts);
+        let Statement::ExportNamed(export) = &program.body[0] else {
+            panic!("expected a named export");
+        };
+        // The export starts at `export`.
+        assert_eq!(get_source(source, export.span), "export @b class A {}");
+        let Some(Declaration::Class(class)) = &export.declaration else {
+            panic!("expected a class");
+        };
+        let spans: Vec<&str> = class
+            .decorators
+            .iter()
+            .map(|decorator| get_source(source, decorator.span))
+            .collect();
+        assert_eq!(spans, ["@a", "@b"]);
+        let Statement::ExportDefault(export) = &program.body[1] else {
+            panic!("expected a default export");
+        };
+        assert_eq!(get_source(source, export.span), "export default class {}");
+        let ExportDefaultValue::Declaration(Declaration::Class(class)) = &export.declaration else {
+            panic!("expected a class");
+        };
+        assert_eq!(class.decorators.len(), 1);
+    }
+
+    #[test]
+    fn recovers_missing_parts_of_module_items() {
+        // A missing source or name gives a stand-in for the whole item.
+        let program = convert("export * from;", FileKind::Gts);
+        assert_recovered(&program.body[0], Span::empty(13));
+        let program = convert("export as namespace;", FileKind::Gts);
+        assert_recovered(&program.body[0], Span::empty(19));
+        let program = convert("import a = ;", FileKind::Gts);
+        let Statement::Declaration(Declaration::Recovered(statement)) = &program.body[0] else {
+            panic!(
+                "expected a recovered declaration, got {:?}",
+                program.body[0]
+            );
+        };
+        assert_eq!(statement.span, Span::empty(10));
+        let program = convert("import a = b.;", FileKind::Gts);
+        let Statement::Declaration(Declaration::Recovered(statement)) = &program.body[0] else {
+            panic!(
+                "expected a recovered declaration, got {:?}",
+                program.body[0]
+            );
+        };
+        assert_eq!(statement.span, Span::empty(13));
+        let program = convert("export =;", FileKind::Gts);
+        let Statement::TsExportAssignment(assignment) = &program.body[0] else {
+            panic!("expected an export assignment, got {:?}", program.body[0]);
+        };
+        assert!(
+            matches!(&assignment.expression, Expression::Recovered(identifier) if identifier.span == Span::empty(8))
+        );
     }
 }

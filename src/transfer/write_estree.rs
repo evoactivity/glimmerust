@@ -802,6 +802,90 @@ pub(super) fn write_export_default_value(writer: &mut Writer, node: &ExportDefau
     }
 }
 
+pub(super) fn write_export_all_declaration(writer: &mut Writer, node: &ExportAllDeclaration) {
+    match &node.exported {
+        Some(value) => {
+            writer.write_u8(1);
+            write_module_export_name(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    write_string_literal(writer, &node.source);
+    writer.write_length(node.attributes.len());
+    for item in &node.attributes {
+        write_import_attribute(writer, item);
+    }
+    writer.write_text(&node.export_kind);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_export_assignment(writer: &mut Writer, node: &TsExportAssignment) {
+    write_expression(writer, &node.expression);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_namespace_export_declaration(
+    writer: &mut Writer,
+    node: &TsNamespaceExportDeclaration,
+) {
+    write_identifier(writer, &node.id);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_import_equals_declaration(
+    writer: &mut Writer,
+    node: &TsImportEqualsDeclaration,
+) {
+    write_pattern(writer, &node.id);
+    write_ts_module_reference(writer, &node.module_reference);
+    writer.write_text(&node.import_kind);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_module_reference(writer: &mut Writer, node: &TsModuleReference) {
+    match node {
+        TsModuleReference::Identifier(value) => {
+            writer.write_u8(0);
+            write_identifier(writer, value);
+        }
+        TsModuleReference::QualifiedName(value) => {
+            writer.write_u8(1);
+            write_ts_module_qualified_name(writer, value);
+        }
+        TsModuleReference::External(value) => {
+            writer.write_u8(2);
+            write_ts_external_module_reference(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_ts_module_qualified_name(writer: &mut Writer, node: &TsModuleQualifiedName) {
+    write_ts_module_entity_name(writer, &node.left);
+    write_identifier(writer, &node.right);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_module_entity_name(writer: &mut Writer, node: &TsModuleEntityName) {
+    match node {
+        TsModuleEntityName::Identifier(value) => {
+            writer.write_u8(0);
+            write_identifier(writer, value);
+        }
+        TsModuleEntityName::QualifiedName(value) => {
+            writer.write_u8(1);
+            write_ts_module_qualified_name(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_ts_external_module_reference(
+    writer: &mut Writer,
+    node: &TsExternalModuleReference,
+) {
+    write_string_literal(writer, &node.expression);
+    writer.write_file_span(&node.span);
+}
+
 pub(super) fn write_identifier(writer: &mut Writer, node: &Identifier) {
     writer.write_length(node.decorators.len());
     for item in &node.decorators {
@@ -1005,16 +1089,96 @@ pub(super) fn write_statement(writer: &mut Writer, node: &Statement) {
             writer.write_u8(6);
             write_glimmer_template(writer, value);
         }
-        Statement::Recovered(value) => {
+        Statement::Block(value) => {
             writer.write_u8(7);
+            write_block_statement(writer, value);
+        }
+        Statement::If(value) => {
+            writer.write_u8(8);
+            write_if_statement(writer, value);
+        }
+        Statement::For(value) => {
+            writer.write_u8(9);
+            write_for_statement(writer, value);
+        }
+        Statement::ForIn(value) => {
+            writer.write_u8(10);
+            write_for_in_statement(writer, value);
+        }
+        Statement::ForOf(value) => {
+            writer.write_u8(11);
+            write_for_of_statement(writer, value);
+        }
+        Statement::While(value) => {
+            writer.write_u8(12);
+            write_while_statement(writer, value);
+        }
+        Statement::DoWhile(value) => {
+            writer.write_u8(13);
+            write_do_while_statement(writer, value);
+        }
+        Statement::Switch(value) => {
+            writer.write_u8(14);
+            write_switch_statement(writer, value);
+        }
+        Statement::Try(value) => {
+            writer.write_u8(15);
+            write_try_statement(writer, value);
+        }
+        Statement::Throw(value) => {
+            writer.write_u8(16);
+            write_throw_statement(writer, value);
+        }
+        Statement::Return(value) => {
+            writer.write_u8(17);
+            write_return_statement(writer, value);
+        }
+        Statement::Break(value) => {
+            writer.write_u8(18);
+            write_break_statement(writer, value);
+        }
+        Statement::Continue(value) => {
+            writer.write_u8(19);
+            write_continue_statement(writer, value);
+        }
+        Statement::Labeled(value) => {
+            writer.write_u8(20);
+            write_labeled_statement(writer, value);
+        }
+        Statement::Empty(value) => {
+            writer.write_u8(21);
+            write_empty_statement(writer, value);
+        }
+        Statement::Debugger(value) => {
+            writer.write_u8(22);
+            write_debugger_statement(writer, value);
+        }
+        Statement::With(value) => {
+            writer.write_u8(23);
+            write_with_statement(writer, value);
+        }
+        Statement::ExportAll(value) => {
+            writer.write_u8(24);
+            write_export_all_declaration(writer, value);
+        }
+        Statement::TsExportAssignment(value) => {
+            writer.write_u8(25);
+            write_ts_export_assignment(writer, value);
+        }
+        Statement::TsNamespaceExport(value) => {
+            writer.write_u8(26);
+            write_ts_namespace_export_declaration(writer, value);
+        }
+        Statement::Recovered(value) => {
+            writer.write_u8(27);
             write_recovered_statement(writer, value);
         }
         Statement::RecoveredBlock(value) => {
-            writer.write_u8(8);
+            writer.write_u8(28);
             write_recovered_block(writer, value);
         }
         Statement::Unconverted(value) => {
-            writer.write_u8(9);
+            writer.write_u8(29);
             write_unconverted(writer, value);
         }
     }
@@ -1042,12 +1206,16 @@ pub(super) fn write_declaration(writer: &mut Writer, node: &Declaration) {
             writer.write_u8(1);
             write_class_declaration(writer, value);
         }
-        Declaration::Recovered(value) => {
+        Declaration::TsImportEquals(value) => {
             writer.write_u8(2);
+            write_ts_import_equals_declaration(writer, value);
+        }
+        Declaration::Recovered(value) => {
+            writer.write_u8(3);
             write_recovered_statement(writer, value);
         }
         Declaration::Unconverted(value) => {
-            writer.write_u8(3);
+            writer.write_u8(4);
             write_unconverted(writer, value);
         }
     }
@@ -1073,6 +1241,232 @@ pub(super) fn write_variable_declarator(writer: &mut Writer, node: &VariableDecl
         None => writer.write_u8(0),
     }
     writer.write_bool(node.definite);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_block_statement(writer: &mut Writer, node: &BlockStatement) {
+    writer.write_length(node.body.len());
+    for item in &node.body {
+        write_statement(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_block(writer: &mut Writer, node: &Block) {
+    match node {
+        Block::Block(value) => {
+            writer.write_u8(0);
+            write_block_statement(writer, value);
+        }
+        Block::Recovered(value) => {
+            writer.write_u8(1);
+            write_recovered_block(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_if_statement(writer: &mut Writer, node: &IfStatement) {
+    write_expression(writer, &node.test);
+    write_statement(writer, &node.consequent);
+    match &node.alternate {
+        Some(value) => {
+            writer.write_u8(1);
+            write_statement(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_for_statement(writer: &mut Writer, node: &ForStatement) {
+    match &node.init {
+        Some(value) => {
+            writer.write_u8(1);
+            write_for_init(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    match &node.test {
+        Some(value) => {
+            writer.write_u8(1);
+            write_expression(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    match &node.update {
+        Some(value) => {
+            writer.write_u8(1);
+            write_expression(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    write_statement(writer, &node.body);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_for_init(writer: &mut Writer, node: &ForInit) {
+    match node {
+        ForInit::Variable(value) => {
+            writer.write_u8(0);
+            write_variable_declaration(writer, value);
+        }
+        ForInit::Expression(value) => {
+            writer.write_u8(1);
+            write_expression(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_for_in_statement(writer: &mut Writer, node: &ForInStatement) {
+    write_for_left(writer, &node.left);
+    write_expression(writer, &node.right);
+    write_statement(writer, &node.body);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_for_of_statement(writer: &mut Writer, node: &ForOfStatement) {
+    writer.write_bool(node.r#await);
+    write_for_left(writer, &node.left);
+    write_expression(writer, &node.right);
+    write_statement(writer, &node.body);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_for_left(writer: &mut Writer, node: &ForLeft) {
+    match node {
+        ForLeft::Variable(value) => {
+            writer.write_u8(0);
+            write_variable_declaration(writer, value);
+        }
+        ForLeft::Target(value) => {
+            writer.write_u8(1);
+            write_assignment_target(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_while_statement(writer: &mut Writer, node: &WhileStatement) {
+    write_expression(writer, &node.test);
+    write_statement(writer, &node.body);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_do_while_statement(writer: &mut Writer, node: &DoWhileStatement) {
+    write_statement(writer, &node.body);
+    write_expression(writer, &node.test);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_switch_statement(writer: &mut Writer, node: &SwitchStatement) {
+    write_expression(writer, &node.discriminant);
+    writer.write_length(node.cases.len());
+    for item in &node.cases {
+        write_switch_case(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_switch_case(writer: &mut Writer, node: &SwitchCase) {
+    match &node.test {
+        Some(value) => {
+            writer.write_u8(1);
+            write_expression(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_length(node.consequent.len());
+    for item in &node.consequent {
+        write_statement(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_try_statement(writer: &mut Writer, node: &TryStatement) {
+    write_block(writer, &node.block);
+    match &node.handler {
+        Some(value) => {
+            writer.write_u8(1);
+            write_catch_clause(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    match &node.finalizer {
+        Some(value) => {
+            writer.write_u8(1);
+            write_block(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_catch_clause(writer: &mut Writer, node: &CatchClause) {
+    match &node.param {
+        Some(value) => {
+            writer.write_u8(1);
+            write_pattern(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    write_block(writer, &node.body);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_throw_statement(writer: &mut Writer, node: &ThrowStatement) {
+    write_expression(writer, &node.argument);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_return_statement(writer: &mut Writer, node: &ReturnStatement) {
+    match &node.argument {
+        Some(value) => {
+            writer.write_u8(1);
+            write_expression(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_break_statement(writer: &mut Writer, node: &BreakStatement) {
+    match &node.label {
+        Some(value) => {
+            writer.write_u8(1);
+            write_identifier(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_continue_statement(writer: &mut Writer, node: &ContinueStatement) {
+    match &node.label {
+        Some(value) => {
+            writer.write_u8(1);
+            write_identifier(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_labeled_statement(writer: &mut Writer, node: &LabeledStatement) {
+    write_identifier(writer, &node.label);
+    write_statement(writer, &node.body);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_empty_statement(writer: &mut Writer, node: &EmptyStatement) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_debugger_statement(writer: &mut Writer, node: &DebuggerStatement) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_with_statement(writer: &mut Writer, node: &WithStatement) {
+    write_expression(writer, &node.object);
+    write_statement(writer, &node.body);
     writer.write_file_span(&node.span);
 }
 
