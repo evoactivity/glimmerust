@@ -1,6 +1,6 @@
 //! Identifiers, binding patterns and assignment targets.
 
-use super::{Decorator, RecoveredIdentifier, TsTypeAnnotation, Unconverted};
+use super::{Decorator, RecoveredIdentifier, TsParameterProperty, TsTypeAnnotation, Unconverted};
 use crate::estree::values::{Span, Text};
 
 /// An identifier in any position: a binding, a reference or a property
@@ -24,6 +24,7 @@ pub enum Pattern {
     Identifier(Box<Identifier>),
     // Patterns family: add variants here.
     // Classes family: add variants here.
+    ParameterProperty(Box<TsParameterProperty>),
     Recovered(Box<RecoveredIdentifier>),
     Unconverted(Box<Unconverted>),
 }

@@ -56,10 +56,6 @@ impl Converter<'_> {
     }
 
     /// A member of an object type or an interface body.
-    #[expect(
-        dead_code,
-        reason = "the TS types and TS declarations families call it"
-    )]
     pub(super) fn convert_type_member(&self, member: &AnyTsTypeMember) -> TsSignature {
         match member {
             // TS types family. A bogus member has no stand-in yet.
