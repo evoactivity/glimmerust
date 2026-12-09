@@ -34,14 +34,40 @@ impl Converter<'_> {
     /// The template of `self.file.tags[index]`.
     fn convert_tag(&self, index: usize) -> GlimmerTemplate {
         let tag = &self.file.tags[index];
+        self.make_template_converter(index)
+            .convert(&self.file.templates[index], Span::new(tag.start, tag.end))
+    }
+
+    /// The comments and text nodes of the template of
+    /// `self.file.tags[index]` that its tokens need.
+    pub(super) fn collect_template_marks(&self, index: usize) -> TemplateMarks {
+        let mut marks = TemplateMarks::default();
+        self.make_template_converter(index)
+            .collect_marks(&self.file.templates[index].body, &mut marks);
+        marks
+    }
+
+    fn make_template_converter(&self, index: usize) -> TemplateConverter<'_> {
+        let tag = &self.file.tags[index];
         let content = &self.source[tag.content_start..tag.content_end];
-        let template_converter = TemplateConverter {
+        TemplateConverter {
             content,
             content_start: tag.content_start,
             source: Source::new(content, None),
-        };
-        template_converter.convert(&self.file.templates[index], Span::new(tag.start, tag.end))
+        }
     }
+}
+
+/// The comments and text nodes of a template that its tokens are built
+/// from, in the order ember-estree's `processTemplate` collects them: the
+/// order its walk of the Glimmer tree visits them.
+#[derive(Default)]
+pub(super) struct TemplateMarks {
+    /// Every comment.
+    pub comments: Vec<Span>,
+    /// The text nodes that are not only whitespace, and every text node
+    /// that is the whole value of an attribute.
+    pub texts: Vec<Span>,
 }
 
 /// Converts the tree of one template, whose spans are in its content.
@@ -153,6 +179,54 @@ impl TemplateConverter<'_> {
                 GlimmerStatement::Element(Box::new(self.convert_element(element)))
             }
             ast::Statement::Text(text) => GlimmerStatement::Text(Box::new(self.convert_text(text))),
+        }
+    }
+
+    fn collect_marks(&self, statements: &[ast::Statement], marks: &mut TemplateMarks) {
+        for statement in statements {
+            match statement {
+                ast::Statement::Block(block) => {
+                    self.collect_marks(&block.program.body, marks);
+                    if let Some(inverse) = &block.inverse {
+                        self.collect_marks(&inverse.body, marks);
+                    }
+                }
+                ast::Statement::Comment(comment) => {
+                    marks.comments.push(self.file_span(&comment.loc))
+                }
+                ast::Statement::MustacheComment(comment) => {
+                    marks.comments.push(self.file_span(&comment.loc))
+                }
+                ast::Statement::Element(element) => {
+                    for attribute in &element.attributes {
+                        match &attribute.value {
+                            ast::AttrValue::Text(text) => {
+                                marks.texts.push(self.file_span(&text.loc))
+                            }
+                            ast::AttrValue::Concat(concat) => {
+                                for part in &concat.parts {
+                                    if let ast::AttrPart::Text(text) = part {
+                                        self.collect_text(text, marks);
+                                    }
+                                }
+                            }
+                            ast::AttrValue::Mustache(_) => {}
+                        }
+                    }
+                    self.collect_marks(&element.children, marks);
+                    for comment in &element.comments {
+                        marks.comments.push(self.file_span(&comment.loc));
+                    }
+                }
+                ast::Statement::Text(text) => self.collect_text(text, marks),
+                ast::Statement::Mustache(_) => {}
+            }
+        }
+    }
+
+    fn collect_text(&self, text: &ast::TextNode, marks: &mut TemplateMarks) {
+        if !is_js_whitespace(&text.chars) {
+            marks.texts.push(self.file_span(&text.loc));
         }
     }
 

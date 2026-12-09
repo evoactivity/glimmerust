@@ -41,6 +41,7 @@ mod errors;
 mod estree;
 mod offsets;
 mod spans;
+mod tokens;
 // It has a writer for every ESTree type, including types that no converter
 // builds yet.
 #[allow(dead_code)]
@@ -55,6 +56,7 @@ use writer::Writer;
 pub use errors::{ErrorForm, HandlebarsErrorForm};
 pub use estree::encode_file;
 pub use spans::SpanForm;
+pub use tokens::TokenCode;
 pub use writer::{DEFAULT_STRIP_FLAGS, EMPTY_STRIP_FLAGS, SOURCE_SLICE};
 
 /// Writes the result of parsing `source` into a new buffer.

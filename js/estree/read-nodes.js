@@ -3,6 +3,7 @@
 
 import {
   addTemplate,
+  addTextNode,
   createRegExp,
   isTs,
   readBool,
@@ -925,7 +926,9 @@ export function readGlimmerTextNode() {
   const start = readU32();
   const end = readU32();
   const loc = readLoc();
-  return { type: "GlimmerTextNode", value: chars, chars, loc, range: [start, end], start, end };
+  const node = { type: "GlimmerTextNode", value: chars, chars, loc, range: [start, end], start, end };
+  addTextNode(node);
+  return node;
 }
 
 export function readGlimmerConcatStatement() {

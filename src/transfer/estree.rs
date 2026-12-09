@@ -13,11 +13,12 @@
 //!
 //! The result is one byte that is 1 for a TypeScript file and 0 for a
 //! JavaScript one, then the `Program`, then the list of `Comment`s, then the
-//! JavaScript syntax errors, each a message and a `Span`.
+//! JavaScript syntax errors, each a message and a `Span`, then a byte that
+//! is 1 when the tokens follow, as `tokens.rs` writes them, or 0.
 
 use super::write_estree::{write_comment, write_program};
 use super::writer::Writer;
-use crate::estree::{ConvertedFile, GlimmerSpan, Loc, Span, Text};
+use crate::estree::{ConvertedFile, FileTokens, GlimmerSpan, Loc, Span, Text};
 use crate::gjs::{FileKind, JsSyntaxError};
 
 impl Writer<'_> {
@@ -50,11 +51,13 @@ impl Writer<'_> {
     }
 }
 
-/// Writes a converted file into a new buffer.
+/// Writes a converted file, and its tokens when there are any, into a new
+/// buffer.
 pub fn encode_file(
     file: &ConvertedFile,
     kind: FileKind,
     errors: &[JsSyntaxError],
+    tokens: Option<&FileTokens>,
     source: &str,
 ) -> Vec<u8> {
     let mut writer = Writer::new(source);
@@ -68,6 +71,10 @@ pub fn encode_file(
     for error in errors {
         writer.write_plain_string(&error.message);
         writer.write_file_span(&Span::new(error.start, error.end));
+    }
+    writer.write_bool(tokens.is_some());
+    if let Some(tokens) = tokens {
+        writer.write_tokens(tokens, source);
     }
     writer.into_bytes()
 }

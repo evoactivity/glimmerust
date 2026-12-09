@@ -15,7 +15,8 @@ import {
 } from "../wasm.js";
 import generatedGlimmerVisitorKeys from "./glimmer-visitor-keys.js";
 import { readComment, readProgram } from "./read-nodes.js";
-import { finishFile, startFile } from "./reader.js";
+import { finishFile, getTemplates, startFile } from "./reader.js";
+import { readTokens } from "./tokens.js";
 import generatedVisitorKeys from "./visitor-keys.js";
 
 /**
@@ -47,30 +48,39 @@ export const fileVisitorKeys = {
  * in `.gjs`, `.js`, `.mjs` or `.cjs` are JavaScript, and names that end in
  * `.gts`, `.ts`, `.mts` or `.cts` are TypeScript. Any other name, or none,
  * throws a TypeError.
+ *
+ * With `options.tokens`, `program.tokens` is the token list of the whole
+ * file that ESLint reads, and each GlimmerTemplate's `tokens` is its part
+ * of that list.
  */
 export function parseFile(source, options) {
   if (typeof source !== "string") {
     throw new TypeError("parseFile takes the source as a string");
   }
-  const address = parseFileInWasm(source, options?.filename);
+  const withTokens = options?.tokens === true;
+  const address = parseFileInWasm(source, options?.filename, withTokens);
   let typescript;
   let program;
   let comments;
   let errors;
   let templates;
+  let tokens = null;
   try {
     startReading(memory.buffer, address, { source });
     // The first byte says whether Rust read the file as TypeScript.
     typescript = readU8() === 1;
-    startFile(typescript);
+    startFile(typescript, withTokens);
     program = readProgram();
     comments = readList(readComment);
     errors = readList(readSyntaxError);
+    templates = getTemplates();
+    if (readU8() === 1) tokens = readTokens(source, templates);
   } finally {
     templates = finishFile();
     stopReading();
     freeTransferBuffer(address);
   }
+  if (tokens !== null) program.tokens = tokens;
   const templateErrors = [];
   for (const template of templates) {
     templateErrors.push(...template.errors);

@@ -47,6 +47,14 @@ recovery. Neither function throws on a syntax error.
   `estree/read-nodes.js` reads it into plain objects. Nodes that are not
   converted yet have the type `Unconverted`, with their Biome syntax kind in
   `biomeKind`.
+- `parseFile(source, { filename, tokens: true })` also gives
+  `program.tokens`, the token list that ESLint reads: typescript-estree's
+  tokens outside the templates and ember-estree's tokens for each template.
+  Rust builds the list (`src/estree/convert/tokens.rs`) and writes seven
+  numbers per token (`src/transfer/tokens.rs`), and `estree/tokens.js`
+  makes the objects, with each value a slice of the source. A text node
+  token is the `GlimmerTextNode` itself. Each `GlimmerTemplate` gets its
+  part of the list as `tokens`, with the same objects.
 
 `estree/read-nodes.js`, `estree/glimmer-visitor-keys.js` and
 `estree/visitor-keys.js` are generated from the types in `src/estree/nodes`

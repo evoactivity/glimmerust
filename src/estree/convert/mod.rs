@@ -20,6 +20,7 @@ mod modules;
 mod patterns;
 mod recovery;
 mod statements;
+mod tokens;
 mod ts_declarations;
 mod ts_types;
 
@@ -31,6 +32,8 @@ use super::values::{Span, Text};
 use crate::gjs::{FileKind, ParsedFile};
 
 use recovery::RecoverSlot;
+
+pub use tokens::{FileTokens, TemplateTokens, Token, TokenKind};
 
 /// The ESTree tree of a whole file: the program, and the comments that
 /// `File.comments` lists.
@@ -50,6 +53,16 @@ pub fn convert_file(file: &ParsedFile, source: &str) -> ConvertedFile {
         program: converter.convert_root(&file.root),
         comments: converter.convert_comments(&file.root),
     }
+}
+
+/// The tokens of a parsed file, for `program.tokens`.
+pub fn convert_tokens(file: &ParsedFile, source: &str) -> FileTokens {
+    let converter = Converter {
+        file,
+        source,
+        is_ts: file.kind == FileKind::Gts,
+    };
+    converter.convert_tokens(&file.root)
 }
 
 pub(super) struct Converter<'a> {

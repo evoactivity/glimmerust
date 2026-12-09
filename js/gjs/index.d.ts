@@ -35,6 +35,14 @@ export interface FileOptions {
   filename: string;
 }
 
+export interface ParseFileOptions extends FileOptions {
+  /**
+   * Builds `program.tokens`, the token list that ESLint reads, and the
+   * `tokens` of each `GlimmerTemplate`. Off by default.
+   */
+  tokens?: boolean;
+}
+
 /**
  * Finds the `<template>` tags of a gjs or gts file with one parse of its
  * JavaScript. It never throws on a syntax error, but throws a `TypeError`
@@ -82,9 +90,59 @@ export interface Comment {
   end: number;
 }
 
+/** A line and column, with the offset as `index` in template words and punctuators. */
+export interface TokenPosition extends Position {
+  index?: number;
+}
+
+/**
+ * A token. Outside templates the types are typescript-estree's. In a
+ * template the tokens are ember-estree's: `<template>` and `</template>` are
+ * `Punctuator`s, a run of ASCII letters and digits is a `word`, each other
+ * character that is not a space, tab, line feed, carriage return or vertical
+ * tab is a `Punctuator` (one per UTF-16 code unit), and a comment is a
+ * `Block` whose range starts one character after the comment. A text node
+ * that is not only whitespace, or that is an attribute's value, is in the
+ * list as the `GlimmerTextNode` itself.
+ */
+export interface Token {
+  type:
+    | "Boolean"
+    | "Identifier"
+    | "Keyword"
+    | "Null"
+    | "Numeric"
+    | "Punctuator"
+    | "RegularExpression"
+    | "String"
+    | "Template"
+    | "PrivateIdentifier"
+    | "word"
+    | "Block";
+  /** The token's text. A `PrivateIdentifier`'s value leaves out the `#`. */
+  value: string;
+  range: [number, number];
+  start: number;
+  end: number;
+  loc: { start: TokenPosition; end: TokenPosition };
+  /** Set on `RegularExpression` tokens. */
+  regex?: { flags: string; pattern: string };
+}
+
+export interface Program extends Node {
+  type: "Program";
+  /**
+   * Every token of the file in source order, with `options.tokens`. Comments
+   * outside templates are not tokens. Each `GlimmerTemplate` has the part of
+   * the list from its `<template>` to its `</template>` as `tokens`, with
+   * the same objects.
+   */
+  tokens?: Array<Token | Node>;
+}
+
 export interface File {
   type: "File";
-  program: Node;
+  program: Program;
   /**
    * Every comment outside the templates, in source order. In a gjs file the
    * hashbang is the first, as a `Line` comment, as oxc-parser gives it.
@@ -106,7 +164,7 @@ export interface File {
  * or has an unsupported extension. A node that stands in for a part of the code that could not
  * be parsed has `recovered: "missing"` or `recovered: "bogus"`.
  */
-export function parseFile(source: string, options: FileOptions): File;
+export function parseFile(source: string, options: ParseFileOptions): File;
 
 /** The child keys of each Glimmer node type, as ember-estree gives them. */
 export const glimmerVisitorKeys: Record<string, string[]>;

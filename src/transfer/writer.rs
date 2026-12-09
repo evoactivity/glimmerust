@@ -50,6 +50,10 @@ impl<'s> Writer<'s> {
         self.write_usize(length);
     }
 
+    pub(super) fn write_bytes(&mut self, bytes: &[u8]) {
+        self.buffer.extend_from_slice(bytes);
+    }
+
     pub(super) fn write_bool(&mut self, value: bool) {
         self.write_u8(value as u8);
     }

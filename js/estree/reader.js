@@ -19,21 +19,44 @@ export let isTs = false;
 
 let templates = [];
 
-/** Starts reading a file. The templates read are collected until the end. */
-export function startFile(typescript) {
+// The text nodes read, by their start, when tokens are read after the tree.
+// A text node of a template is one of its tokens.
+let textNodesByStart = null;
+
+/**
+ * Starts reading a file. The templates read are collected until the end,
+ * and the text nodes too when `withTokens` is true.
+ */
+export function startFile(typescript, withTokens) {
   isTs = typescript;
   templates = [];
+  textNodesByStart = withTokens ? new Map() : null;
+}
+
+/** The templates read since `startFile`, in the order read. */
+export function getTemplates() {
+  return templates;
 }
 
 /** Returns the templates read since `startFile`, in the order read. */
 export function finishFile() {
   const read = templates;
   templates = [];
+  textNodesByStart = null;
   return read;
 }
 
 export function addTemplate(template) {
   templates.push(template);
+}
+
+export function addTextNode(node) {
+  if (textNodesByStart !== null) textNodesByStart.set(node.start, node);
+}
+
+/** The text node that starts at `start`, when `startFile` collected them. */
+export function getTextNode(start) {
+  return textNodesByStart?.get(start);
 }
 
 /** Reads `{ start: { line, column }, end: { line, column } }`. */

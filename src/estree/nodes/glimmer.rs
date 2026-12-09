@@ -202,7 +202,8 @@ pub enum GlimmerAttrValue {
     transfer(
         type_name = "GlimmerTextNode",
         js_fields = "value: chars",
-        parent_links
+        parent_links,
+        js_hook = "addTextNode"
     )
 )]
 pub struct GlimmerTextNode {

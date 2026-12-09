@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use js_sys::{Array, JsString, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
-use crate::estree::convert_file;
+use crate::estree::{convert_file, convert_tokens};
 use crate::gjs::{find_template_tags, parse_file, FileKind, FileOffsets, JsSyntaxError, TagKind};
 use crate::parser::{preprocess, Mode, PreprocessOptions};
 use crate::transfer::{encode_file, encode_result};
@@ -208,17 +208,20 @@ pub fn parse_template(source: &JsString, options: &JsValue) -> Result<u32, JsVal
 ///
 /// `filename` decides between JavaScript and TypeScript, as
 /// [FileKind::for_filename] says, and the buffer starts with the choice. A
-/// missing or unsupported name throws a `TypeError`.
+/// missing or unsupported name throws a `TypeError`. With `tokens`, the
+/// buffer ends with the tokens of the whole file.
 #[wasm_bindgen(js_name = parseFile)]
-pub fn parse_file_js(source: &JsString, filename: &JsValue) -> Result<u32, JsValue> {
+pub fn parse_file_js(source: &JsString, filename: &JsValue, tokens: bool) -> Result<u32, JsValue> {
     let kind = get_file_kind(filename)?;
     let source = String::from(source);
     let file = parse_file(&source, kind);
     let converted = convert_file(&file, &source);
+    let tokens = tokens.then(|| convert_tokens(&file, &source));
     Ok(store_transfer_buffer(encode_file(
         &converted,
         kind,
         &file.errors,
+        tokens.as_ref(),
         &source,
     )))
 }
