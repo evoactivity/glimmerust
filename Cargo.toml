@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [profile.release]
 lto = true
-opt-level = 'z'
+opt-level = 3
 codegen-units = 1
 
 [dependencies]
