@@ -65,3 +65,16 @@ pub struct VariableDeclarator {
     pub definite: bool,
     pub span: Span,
 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlockStatement {
+    pub body: Vec<Statement>,
+    pub span: Span,
+}
+
+/// A slot that holds a block, such as the body of a `try` or a `catch`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Block {
+    Block(Box<BlockStatement>),
+    Recovered(Box<RecoveredBlock>),
+}

@@ -208,6 +208,19 @@ impl RecoverSlot for Statement {
     }
 }
 
+impl RecoverSlot for Block {
+    fn recover(recovery: Recovery, span: Span, templates: Vec<GlimmerTemplate>) -> Self {
+        Block::Recovered(Box::new(RecoveredBlock {
+            body: templates
+                .into_iter()
+                .map(|template| Statement::GlimmerTemplate(Box::new(template)))
+                .collect(),
+            recovered: recovery.to_text(),
+            span,
+        }))
+    }
+}
+
 impl RecoverSlot for Declaration {
     fn recover(recovery: Recovery, span: Span, _templates: Vec<GlimmerTemplate>) -> Self {
         Declaration::Recovered(Box::new(make_statement(recovery, span)))

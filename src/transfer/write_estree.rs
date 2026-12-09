@@ -1076,6 +1076,27 @@ pub(super) fn write_variable_declarator(writer: &mut Writer, node: &VariableDecl
     writer.write_file_span(&node.span);
 }
 
+pub(super) fn write_block_statement(writer: &mut Writer, node: &BlockStatement) {
+    writer.write_length(node.body.len());
+    for item in &node.body {
+        write_statement(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_block(writer: &mut Writer, node: &Block) {
+    match node {
+        Block::Block(value) => {
+            writer.write_u8(0);
+            write_block_statement(writer, value);
+        }
+        Block::Recovered(value) => {
+            writer.write_u8(1);
+            write_recovered_block(writer, value);
+        }
+    }
+}
+
 pub(super) fn write_ts_type_annotation(writer: &mut Writer, node: &TsTypeAnnotation) {
     write_ts_type(writer, &node.type_annotation);
     writer.write_file_span(&node.span);

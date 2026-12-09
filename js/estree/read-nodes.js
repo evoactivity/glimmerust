@@ -946,6 +946,24 @@ export function readVariableDeclarator() {
     : { type: "VariableDeclarator", id, init, start, end };
 }
 
+export function readBlockStatement() {
+  const body = readList(readStatement);
+  const start = readU32();
+  const end = readU32();
+  return { type: "BlockStatement", body, start, end };
+}
+
+export function readBlock() {
+  switch (readU8()) {
+    case 0:
+      return readBlockStatement();
+    case 1:
+      return readRecoveredBlock();
+    default:
+      throw new Error("Unknown Block in the transfer buffer");
+  }
+}
+
 export function readTsTypeAnnotation() {
   const typeAnnotation = readTsType();
   const start = readU32();
