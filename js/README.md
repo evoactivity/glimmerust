@@ -25,8 +25,9 @@ These are the changes from upstream:
 - `source/source.js` ends a line at a carriage return that no line feed
   follows, as the Rust parser does. Upstream ends lines only at line feeds.
 
-The ASTv2 exports are not ported, and are re-exported from the real
-`@glimmer/syntax` package.
+The ASTv2 exports (`ASTv2`, `normalize`, `node`, `SymbolTable`,
+`BlockSymbolTable` and `ProgramSymbolTable`) are not ported, and
+`index.js` does not export them.
 
 ## Whole gjs and gts files
 

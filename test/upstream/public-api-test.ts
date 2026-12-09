@@ -16,9 +16,6 @@ const EXPECTED_EXPORTS = [
   'loc',
   'maybeLoc',
   'SpanList',
-  'BlockSymbolTable',
-  'ProgramSymbolTable',
-  'SymbolTable',
   'generateSyntaxError',
   'cannotRemoveNode',
   'cannotReplaceNode',
@@ -29,9 +26,6 @@ const EXPECTED_EXPORTS = [
   'visitorKeys',
   'getVoidTags',
   'isVoidTag',
-  'ASTv2',
-  'normalize',
-  'node',
   'Path',
 ] as const satisfies SyntaxExportName[];
 

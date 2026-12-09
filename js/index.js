@@ -1,15 +1,5 @@
-// The JavaScript API that matches @glimmer/syntax.
-//
-// ASTv2 is not ported yet, so its exports come from the real
-// @glimmer/syntax package.
-export {
-  ASTv2,
-  BlockSymbolTable,
-  node,
-  normalize,
-  ProgramSymbolTable,
-  SymbolTable,
-} from "@glimmer/syntax";
+// The JavaScript API that matches @glimmer/syntax, without the ASTv2
+// exports, which are not ported.
 
 export { preprocess } from "./parser/preprocess.js";
 export * as src from "./source/api.js";
