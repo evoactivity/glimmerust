@@ -4,13 +4,25 @@
 use std::fmt::Write;
 
 use super::{to_snake_case, GENERATED_NOTICE};
-use crate::schema::{EnumDef, FieldDef, FieldType, Schema, StructDef, TypeDef};
+use crate::schema::{EnumDef, FieldDef, FieldType, Flavour, Schema, StructDef, TypeDef};
 
 /// The Rust source, before it is formatted with rustfmt.
-pub fn generate_rust_writer(schema: &Schema) -> String {
-    let mut out = format!("// {GENERATED_NOTICE}\n\n");
-    out.push_str("//! Writes each AST type into the transfer buffer.\n\n");
-    out.push_str("use super::writer::Writer;\nuse crate::ast::*;\n");
+pub fn generate_rust_writer(schema: &Schema, flavour: Flavour) -> String {
+    let notice = match flavour {
+        Flavour::Glimmer => GENERATED_NOTICE.to_owned(),
+        Flavour::Estree => GENERATED_NOTICE.replace("src/ast/nodes.rs", "src/estree/nodes"),
+    };
+    let mut out = format!("// {notice}\n\n");
+    match flavour {
+        Flavour::Glimmer => {
+            out.push_str("//! Writes each AST type into the transfer buffer.\n\n");
+            out.push_str("use super::writer::Writer;\nuse crate::ast::*;\n");
+        }
+        Flavour::Estree => {
+            out.push_str("//! Writes each ESTree type into the transfer buffer.\n\n");
+            out.push_str("use super::writer::Writer;\nuse crate::estree::*;\n");
+        }
+    }
     for type_def in &schema.types {
         match type_def {
             TypeDef::Struct(struct_def) => write_struct(&mut out, struct_def),
@@ -127,6 +139,11 @@ fn write_value(out: &mut String, field_type: &FieldType, place: &Place, hint: &s
                 "SourceSpan" => format!("writer.write_span({});", place.as_reference()),
                 "StripFlags" => format!("writer.write_strip_flags({});", place.as_reference()),
                 "ParseError" => format!("writer.write_parse_error({});", place.as_reference()),
+                "Text" => format!("writer.write_text({});", place.as_reference()),
+                "Span" => format!("writer.write_file_span({});", place.as_reference()),
+                "GlimmerSpan" => format!("writer.write_glimmer_span({});", place.as_reference()),
+                "Loc" => format!("writer.write_loc({});", place.as_reference()),
+                "StripCode" => format!("writer.write_u8({}.0);", place.expression),
                 _ => format!(
                     "write_{}(writer, {});",
                     to_snake_case(name),

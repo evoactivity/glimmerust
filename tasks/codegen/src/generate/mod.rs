@@ -1,12 +1,14 @@
 //! The generators of each output file.
 
+mod estree_reader;
 mod js_reader;
 mod rust_writer;
 mod visitor_keys;
 
+pub use estree_reader::generate_estree_reader;
 pub use js_reader::generate_js_reader;
 pub use rust_writer::generate_rust_writer;
-pub use visitor_keys::generate_visitor_keys;
+pub use visitor_keys::{generate_estree_visitor_keys, generate_visitor_keys};
 
 /// The first line of every generated file, after the comment marker.
 const GENERATED_NOTICE: &str =
@@ -28,11 +30,11 @@ fn to_snake_case(name: &str) -> String {
     result
 }
 
-/// `block_params` becomes `blockParams`.
+/// `block_params` becomes `blockParams`, and `r#static` becomes `static`.
 fn to_camel_case(name: &str) -> String {
     let mut result = String::new();
     let mut upper_next = false;
-    for character in name.chars() {
+    for character in name.trim_start_matches("r#").chars() {
         if character == '_' {
             upper_next = true;
         } else if upper_next {

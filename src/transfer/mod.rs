@@ -32,10 +32,16 @@
 //!
 //! `write_nodes.rs` is generated from the AST types by `pnpm codegen`. The
 //! rest is written by hand.
+//!
+//! The ESTree tree of a whole file is written the same way. `estree.rs`
+//! describes its values, and `write_estree.rs` is generated from the types
+//! in `src/estree/nodes`.
 
 mod errors;
+mod estree;
 mod offsets;
 mod spans;
+mod write_estree;
 mod write_nodes;
 mod writer;
 
@@ -44,6 +50,7 @@ use crate::parser::ParseError;
 use writer::Writer;
 
 pub use errors::{ErrorForm, HandlebarsErrorForm};
+pub use estree::encode_file;
 pub use spans::SpanForm;
 pub use writer::{DEFAULT_STRIP_FLAGS, EMPTY_STRIP_FLAGS, SOURCE_SLICE};
 

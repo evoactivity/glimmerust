@@ -1,0 +1,84 @@
+// Reads the values of the ESTree transfer buffer that are not nodes.
+// src/transfer/estree.rs describes them. The generated read-nodes.js reads
+// the nodes with these functions and those of ../parser/reader.js.
+
+import { readU32 } from "../parser/reader.js";
+
+export {
+  readBool,
+  readF64,
+  readList,
+  readString,
+  readStripFlags,
+  readU32,
+  readU8,
+} from "../parser/reader.js";
+
+/** Whether the file is TypeScript, which adds properties to some nodes. */
+export let isTs = false;
+
+let templates = [];
+
+/** Starts reading a file. The templates read are collected until the end. */
+export function startFile(typescript) {
+  isTs = typescript;
+  templates = [];
+}
+
+/** Returns the templates read since `startFile`, in the order read. */
+export function finishFile() {
+  const read = templates;
+  templates = [];
+  return read;
+}
+
+export function addTemplate(template) {
+  templates.push(template);
+}
+
+/** Reads `{ start: { line, column }, end: { line, column } }`. */
+export function readLoc() {
+  const startLine = readU32();
+  const startColumn = readU32();
+  const endLine = readU32();
+  const endColumn = readU32();
+  return {
+    start: { line: startLine, column: startColumn },
+    end: { line: endLine, column: endColumn },
+  };
+}
+
+const parentDescriptor = {
+  value: null,
+  configurable: true,
+  enumerable: false,
+  writable: true,
+};
+
+/**
+ * Sets a non-enumerable `parent` on a node, or on each node of an array, as
+ * ember-estree does for Glimmer nodes.
+ */
+export function setParents(value, parent) {
+  if (value === null) return;
+  parentDescriptor.value = parent;
+  if (Array.isArray(value)) {
+    for (const node of value) {
+      Object.defineProperty(node, "parent", parentDescriptor);
+    }
+  } else {
+    Object.defineProperty(value, "parent", parentDescriptor);
+  }
+}
+
+/**
+ * The `value` of a regular expression literal, or `null` when this engine
+ * cannot build it, as in oxc-parser.
+ */
+export function createRegExp(regex) {
+  try {
+    return new RegExp(regex.pattern, regex.flags);
+  } catch {
+    return null;
+  }
+}

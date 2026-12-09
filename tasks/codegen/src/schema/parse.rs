@@ -3,32 +3,76 @@
 use syn::{Fields, GenericArgument, Item, PathArguments, Type};
 
 use super::attributes::read_transfer_attributes;
-use super::{EnumDef, FieldDef, FieldType, Schema, StructDef, TypeDef, VariantDef, BUILT_IN_TYPES};
+use super::{
+    EnumDef, FieldDef, FieldType, Flavour, Schema, StructDef, TypeDef, VariantDef, BUILT_IN_TYPES,
+    ESTREE_BUILT_IN_TYPES,
+};
 
+/// Reads the Glimmer schema from `src/ast/nodes.rs`.
 pub fn parse_schema(source: &str) -> Result<Schema, String> {
-    let file = syn::parse_file(source).map_err(|error| error.to_string())?;
     let mut types = Vec::new();
+    read_items(source, Flavour::Glimmer, &mut types)?;
+    let schema = Schema { types };
+    check_names(&schema, BUILT_IN_TYPES)?;
+    Ok(schema)
+}
+
+/// Reads the ESTree schema from the files of `src/estree/nodes`, given as
+/// their names and sources, in the order given.
+pub fn parse_estree_schema(sources: &[(String, String)]) -> Result<Schema, String> {
+    let mut types = Vec::new();
+    for (name, source) in sources {
+        read_items(source, Flavour::Estree, &mut types)
+            .map_err(|error| format!("{name}: {error}"))?;
+    }
+    let schema = Schema { types };
+    check_names(&schema, ESTREE_BUILT_IN_TYPES)?;
+    check_spans(&schema)?;
+    Ok(schema)
+}
+
+fn read_items(source: &str, flavour: Flavour, types: &mut Vec<TypeDef>) -> Result<(), String> {
+    let file = syn::parse_file(source).map_err(|error| error.to_string())?;
     for item in &file.items {
         match item {
-            Item::Struct(item) => types.push(TypeDef::Struct(read_struct(item)?)),
+            Item::Struct(item) => types.push(TypeDef::Struct(read_struct(item, flavour)?)),
             Item::Enum(item) => types.push(TypeDef::Enum(read_enum(item)?)),
             _ => {}
         }
     }
-    let schema = Schema { types };
-    check_names(&schema)?;
-    Ok(schema)
+    Ok(())
 }
 
-fn read_struct(item: &syn::ItemStruct) -> Result<StructDef, String> {
+fn read_struct(item: &syn::ItemStruct, flavour: Flavour) -> Result<StructDef, String> {
     let name = item.ident.to_string();
     let attributes = read_transfer_attributes(&item.attrs).map_err(|error| error.to_string())?;
     if attributes.has_field_keys() {
         return Err(format!("{name} has a field attribute on the struct"));
     }
-    let builder = attributes
-        .builder
-        .ok_or_else(|| format!("{name} needs `transfer(builder = \"...\")`"))?;
+    let builder = match flavour {
+        Flavour::Glimmer => attributes
+            .builder
+            .ok_or_else(|| format!("{name} needs `transfer(builder = \"...\")`"))?,
+        Flavour::Estree => {
+            if attributes.builder.is_some() || attributes.pass_type || attributes.js_value.is_some()
+            {
+                return Err(format!(
+                    "{name} has a Glimmer attribute in the ESTree schema"
+                ));
+            }
+            String::new()
+        }
+    };
+    let is_estree_key = attributes.type_name.is_some()
+        || attributes.js_fields.is_some()
+        || attributes.parent_links
+        || attributes.no_type
+        || attributes.js_hook.is_some();
+    if flavour == Flavour::Glimmer && is_estree_key {
+        return Err(format!(
+            "{name} has an ESTree attribute in the Glimmer schema"
+        ));
+    }
     let Fields::Named(named) = &item.fields else {
         return Err(format!("{name} must have named fields"));
     };
@@ -41,6 +85,9 @@ fn read_struct(item: &syn::ItemStruct) -> Result<StructDef, String> {
         if attributes.has_struct_keys() {
             return Err(format!("{name}.{field_name} has a struct attribute"));
         }
+        if flavour == Flavour::Glimmer && (attributes.ts || attributes.parent) {
+            return Err(format!("{name}.{field_name} has an ESTree attribute"));
+        }
         fields.push(FieldDef {
             field_type: read_type(&field.ty)
                 .ok_or_else(|| format!("{name}.{field_name} has a type the tool cannot read"))?,
@@ -51,11 +98,18 @@ fn read_struct(item: &syn::ItemStruct) -> Result<StructDef, String> {
             empty_if: attributes.empty_if,
             default_if_none: attributes.default_if_none,
             assign_if_some: attributes.assign_if_some,
+            ts: attributes.ts,
+            parent: attributes.parent,
         });
     }
     let struct_def = StructDef {
         name,
         builder,
+        type_name: attributes.type_name,
+        js_fields: attributes.js_fields,
+        parent_links: attributes.parent_links,
+        no_type: attributes.no_type,
+        js_hook: attributes.js_hook,
         pass_type: attributes.pass_type,
         js_value: attributes.js_value,
         has_visitor_keys: !attributes.no_visitor_keys,
@@ -148,8 +202,27 @@ fn check_field_references(struct_def: &StructDef) -> Result<(), String> {
     Ok(())
 }
 
+/// An ESTree struct has at most one span, because each span gives the same
+/// properties, such as `start` and `end`.
+fn check_spans(schema: &Schema) -> Result<(), String> {
+    for struct_def in schema.structs() {
+        let spans = struct_def
+            .fields
+            .iter()
+            .filter(|field| {
+                let name = get_innermost_name(&field.field_type);
+                name == "Span" || name == "GlimmerSpan"
+            })
+            .count();
+        if spans > 1 {
+            return Err(format!("{} has more than one span", struct_def.name));
+        }
+    }
+    Ok(())
+}
+
 /// Every named type must be defined in the schema or be built in.
-fn check_names(schema: &Schema) -> Result<(), String> {
+fn check_names(schema: &Schema, built_in_types: &[&str]) -> Result<(), String> {
     let defined: Vec<&str> = schema
         .types
         .iter()
@@ -171,7 +244,7 @@ fn check_names(schema: &Schema) -> Result<(), String> {
     }
     for field_type in used {
         let name = get_innermost_name(field_type);
-        if !defined.contains(&name) && !BUILT_IN_TYPES.contains(&name) {
+        if !defined.contains(&name) && !built_in_types.contains(&name) {
             return Err(format!("the type {name} is not defined in the schema"));
         }
     }

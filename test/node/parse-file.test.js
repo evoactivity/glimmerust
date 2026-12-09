@@ -1,0 +1,173 @@
+import chai from "chai";
+import { glimmerVisitorKeys, parseFile } from "glimmerust/gjs";
+
+const { expect } = chai;
+
+describe("parseFile", function () {
+  it("gives a File with an ESTree program in oxc's shape", function () {
+    const source = 'import a from "x";\nexport const b = 1;\n';
+    const file = parseFile(source, { filename: "a.gjs" });
+    expect(file.type).to.equal("File");
+    expect(file.errors).to.deep.equal([]);
+    expect(file.templateErrors).to.deep.equal([]);
+    expect(file.visitorKeys).to.equal(glimmerVisitorKeys);
+    expect(file.program).to.deep.equal({
+      type: "Program",
+      body: [
+        {
+          type: "ImportDeclaration",
+          specifiers: [
+            {
+              type: "ImportDefaultSpecifier",
+              local: { type: "Identifier", name: "a", start: 7, end: 8 },
+              start: 7,
+              end: 8,
+            },
+          ],
+          source: {
+            type: "Literal",
+            value: "x",
+            raw: '"x"',
+            start: 14,
+            end: 17,
+          },
+          phase: null,
+          attributes: [],
+          start: 0,
+          end: 18,
+        },
+        {
+          type: "ExportNamedDeclaration",
+          declaration: {
+            type: "VariableDeclaration",
+            kind: "const",
+            declarations: [
+              {
+                type: "VariableDeclarator",
+                id: { type: "Identifier", name: "b", start: 32, end: 33 },
+                init: {
+                  type: "Literal",
+                  value: 1,
+                  raw: "1",
+                  start: 36,
+                  end: 37,
+                },
+                start: 32,
+                end: 37,
+              },
+            ],
+            start: 26,
+            end: 38,
+          },
+          specifiers: [],
+          source: null,
+          attributes: [],
+          start: 19,
+          end: 38,
+        },
+      ],
+      sourceType: "module",
+      hashbang: null,
+      start: 0,
+      end: 39,
+    });
+  });
+
+  it("adds the TypeScript properties only in TypeScript files", function () {
+    const source = "let a;";
+    const [gjs] = parseFile(source, { filename: "a.gjs" }).program.body;
+    const [gts] = parseFile(source, { filename: "a.gts" }).program.body;
+    expect(gjs.declarations[0].id).to.deep.equal({
+      type: "Identifier",
+      name: "a",
+      start: 4,
+      end: 5,
+    });
+    expect(gts.declare).to.equal(false);
+    expect(gts.declarations[0].id).to.deep.equal({
+      type: "Identifier",
+      decorators: [],
+      name: "a",
+      optional: false,
+      typeAnnotation: null,
+      start: 4,
+      end: 5,
+    });
+  });
+
+  it("gives templates ember-estree's shape, with positions in the whole file", function () {
+    const source =
+      'const t = <template>\n  <p class="a">{{this.b}}</p>\n</template>;';
+    const declarator = parseFile(source, { filename: "a.gjs" }).program.body[0]
+      .declarations[0];
+    const template = declarator.init;
+    expect(template.type).to.equal("GlimmerTemplate");
+    expect(template.range).to.deep.equal([10, 62]);
+    expect(template.loc).to.deep.equal({
+      start: { line: 1, column: 10 },
+      end: { line: 3, column: 11 },
+    });
+    expect(template.contents).to.equal('\n  <p class="a">{{this.b}}</p>\n');
+    expect(template.errors).to.deep.equal([]);
+    // Text that is only whitespace is left out.
+    expect(template.body.map((node) => node.type)).to.deep.equal([
+      "GlimmerElementNode",
+    ]);
+    const element = template.body[0];
+    expect(element.tag).to.equal("p");
+    expect(element.parts[0]).to.deep.include({
+      type: "GlimmerElementNodePart",
+      name: "p",
+    });
+    expect(element.parent).to.equal(template);
+    const mustache = element.children[0];
+    expect(mustache.hash).to.equal(null);
+    expect(mustache.path).to.deep.include({
+      type: "GlimmerPathExpression",
+      original: "this.b",
+      tail: ["b"],
+      range: [38, 44],
+    });
+    expect(mustache.path.head.type).to.equal("ThisHead");
+    expect(mustache.path.parent).to.equal(mustache);
+    expect(Object.keys(mustache)).not.to.include("parent");
+  });
+
+  it("collects template errors and never throws on syntax errors", function () {
+    const source = "let x = ;\nconst t = <template><div></template>;";
+    const file = parseFile(source, { filename: "a.gjs" });
+    expect(file.errors).to.have.length(1);
+    expect(file.errors[0]).to.include({ start: 8, end: 9 });
+    expect(file.templateErrors).to.have.length(1);
+    expect(file.templateErrors[0]).to.include({ name: "SyntaxError" });
+    const template = file.program.body[1].declarations[0].init;
+    expect(template.errors[0]).to.equal(file.templateErrors[0]);
+    expect(file.program.body[0].declarations[0].init).to.deep.equal({
+      type: "Unconverted",
+      biomeKind: "MISSING",
+      start: 7,
+      end: 7,
+    });
+  });
+
+  it("marks nodes it cannot convert yet", function () {
+    const [statement] = parseFile("foo();", { filename: "a.gjs" }).program.body;
+    expect(statement.expression).to.deep.equal({
+      type: "Unconverted",
+      biomeKind: "JS_CALL_EXPRESSION",
+      start: 0,
+      end: 5,
+    });
+  });
+
+  it("reads regular expressions and BigInts as values", function () {
+    const body = parseFile("/a+/g; 0x10n;", { filename: "a.gjs" }).program.body;
+    expect(body[0].expression.value).to.be.instanceOf(RegExp);
+    expect(body[0].expression.regex).to.deep.equal({
+      pattern: "a+",
+      flags: "g",
+    });
+    expect(body[1].expression.value).to.equal(16n);
+    expect(body[1].expression.bigint).to.equal("16");
+  });
+});

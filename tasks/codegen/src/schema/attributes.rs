@@ -20,11 +20,26 @@ pub struct TransferAttributes {
     pub empty_if: Option<String>,
     pub default_if_none: Option<String>,
     pub assign_if_some: bool,
+    pub type_name: Option<String>,
+    pub js_fields: Option<String>,
+    pub parent_links: bool,
+    pub no_type: bool,
+    pub js_hook: Option<String>,
+    pub ts: bool,
+    pub parent: bool,
 }
 
 impl TransferAttributes {
     pub fn has_struct_keys(&self) -> bool {
-        self.builder.is_some() || self.pass_type || self.js_value.is_some() || self.no_visitor_keys
+        self.builder.is_some()
+            || self.pass_type
+            || self.js_value.is_some()
+            || self.no_visitor_keys
+            || self.type_name.is_some()
+            || self.js_fields.is_some()
+            || self.parent_links
+            || self.no_type
+            || self.js_hook.is_some()
     }
 
     pub fn has_field_keys(&self) -> bool {
@@ -34,6 +49,8 @@ impl TransferAttributes {
             || self.empty_if.is_some()
             || self.default_if_none.is_some()
             || self.assign_if_some
+            || self.ts
+            || self.parent
     }
 }
 
@@ -65,6 +82,13 @@ pub fn read_transfer_attributes(attributes: &[Attribute]) -> syn::Result<Transfe
                 "empty_if" => result.empty_if = Some(read_string()?),
                 "default_if_none" => result.default_if_none = Some(read_string()?),
                 "assign_if_some" => result.assign_if_some = true,
+                "type_name" => result.type_name = Some(read_string()?),
+                "js_fields" => result.js_fields = Some(read_string()?),
+                "parent_links" => result.parent_links = true,
+                "no_type" => result.no_type = true,
+                "js_hook" => result.js_hook = Some(read_string()?),
+                "ts" => result.ts = true,
+                "parent" => result.parent = true,
                 _ => return Err(meta.error("unknown transfer attribute key")),
             }
             Ok(())

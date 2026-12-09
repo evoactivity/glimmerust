@@ -5,9 +5,10 @@ use std::cell::RefCell;
 use js_sys::{Array, JsString, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
-use crate::gjs::{find_template_tags, FileKind, FileOffsets, JsSyntaxError, TagKind};
+use crate::estree::convert_file;
+use crate::gjs::{find_template_tags, parse_file, FileKind, FileOffsets, JsSyntaxError, TagKind};
 use crate::parser::{preprocess, Mode, PreprocessOptions};
-use crate::transfer::encode_result;
+use crate::transfer::{encode_file, encode_result};
 use crate::{find_repairs, scan_content};
 
 #[wasm_bindgen]
@@ -196,6 +197,25 @@ pub fn parse_template(source: &JsString, options: &JsValue) -> Result<u32, JsVal
     }
     let buffer = encode_result(&preprocess(&source, &preprocess_options), &source);
     Ok(store_transfer_buffer(buffer))
+}
+
+/// Parses a whole gjs or gts file into its ESTree program, and writes the
+/// program and the JavaScript syntax errors into a buffer in the WebAssembly
+/// memory, as `src/transfer/estree.rs` describes. Returns the address of
+/// the buffer, which JavaScript frees with `freeTransferBuffer`.
+///
+/// `typescript` says whether the file is gts.
+#[wasm_bindgen(js_name = parseFile)]
+pub fn parse_file_js(source: &JsString, typescript: bool) -> u32 {
+    let source = String::from(source);
+    let kind = if typescript {
+        FileKind::Gts
+    } else {
+        FileKind::Gjs
+    };
+    let file = parse_file(&source, kind);
+    let program = convert_file(&file, &source);
+    store_transfer_buffer(encode_file(&program, &file.errors, &source))
 }
 
 /// Keeps a buffer until `freeTransferBuffer` is called, and returns its

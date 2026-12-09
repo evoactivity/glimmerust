@@ -1,11 +1,15 @@
-//! Generates the code that moves a template tree from Rust to JavaScript,
-//! from the AST types in `src/ast/nodes.rs`.
+//! Generates the code that moves a tree from Rust to JavaScript: the
+//! Glimmer template tree from the AST types in `src/ast/nodes.rs`, and the
+//! ESTree tree of a whole gjs or gts file from the types in
+//! `src/estree/nodes`.
 //!
 //! `cargo run -p codegen` writes the generated files, and
 //! `cargo run -p codegen -- --check` fails when any of them is out of date.
 
 mod generate;
 mod schema;
+
+use schema::Flavour;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -15,6 +19,10 @@ const NODES_PATH: &str = "src/ast/nodes.rs";
 const RUST_WRITER_PATH: &str = "src/transfer/write_nodes.rs";
 const JS_READER_PATH: &str = "js/parser/read-nodes.js";
 const VISITOR_KEYS_PATH: &str = "js/v1/visitor-keys.js";
+const ESTREE_NODES_PATH: &str = "src/estree/nodes";
+const ESTREE_WRITER_PATH: &str = "src/transfer/write_estree.rs";
+const ESTREE_READER_PATH: &str = "js/estree/read-nodes.js";
+const ESTREE_VISITOR_KEYS_PATH: &str = "js/estree/glimmer-visitor-keys.js";
 
 fn main() -> ExitCode {
     let check = std::env::args().any(|argument| argument == "--check");
@@ -64,12 +72,58 @@ fn generate_all(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let nodes = std::fs::read_to_string(root.join(NODES_PATH))
         .map_err(|error| format!("cannot read {NODES_PATH}: {error}"))?;
     let schema = schema::parse_schema(&nodes)?;
-    let rust_writer = format_rust(root, &generate::generate_rust_writer(&schema))?;
+    let rust_writer = format_rust(
+        root,
+        &generate::generate_rust_writer(&schema, Flavour::Glimmer),
+    )?;
+    let estree_schema = schema::parse_estree_schema(&read_estree_nodes(root)?)?;
+    let estree_writer = format_rust(
+        root,
+        &generate::generate_rust_writer(&estree_schema, Flavour::Estree),
+    )?;
     Ok(vec![
         (RUST_WRITER_PATH, rust_writer),
         (JS_READER_PATH, generate::generate_js_reader(&schema)),
         (VISITOR_KEYS_PATH, generate::generate_visitor_keys(&schema)),
+        (ESTREE_WRITER_PATH, estree_writer),
+        (
+            ESTREE_READER_PATH,
+            generate::generate_estree_reader(&estree_schema)?,
+        ),
+        (
+            ESTREE_VISITOR_KEYS_PATH,
+            generate::generate_estree_visitor_keys(&estree_schema),
+        ),
     ])
+}
+
+/// The name and source of each file in `src/estree/nodes` other than
+/// `mod.rs`, sorted by name, so the generated code has a stable order.
+fn read_estree_nodes(root: &Path) -> Result<Vec<(String, String)>, String> {
+    let directory = root.join(ESTREE_NODES_PATH);
+    let entries = std::fs::read_dir(&directory)
+        .map_err(|error| format!("cannot read {ESTREE_NODES_PATH}: {error}"))?;
+    let mut names = Vec::new();
+    for entry in entries {
+        let name = entry
+            .map_err(|error| error.to_string())?
+            .file_name()
+            .to_string_lossy()
+            .into_owned();
+        if name.ends_with(".rs") && name != "mod.rs" {
+            names.push(name);
+        }
+    }
+    names.sort();
+    names
+        .into_iter()
+        .map(|name| {
+            let path = directory.join(&name);
+            let source = std::fs::read_to_string(&path)
+                .map_err(|error| format!("cannot read {name}: {error}"))?;
+            Ok((name, source))
+        })
+        .collect()
 }
 
 /// Formats Rust source with rustfmt, so the file passes `cargo fmt --check`.

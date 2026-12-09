@@ -1,0 +1,91 @@
+/** A range as content-tag gives it, in UTF-8 bytes, characters and UTF-16 code units. */
+export interface Range {
+  startByte: number;
+  endByte: number;
+  startChar: number;
+  endChar: number;
+  startUtf16Codepoint: number;
+  endUtf16Codepoint: number;
+}
+
+/** A `<template>` tag, in the shape of an item of content-tag's `Preprocessor.parse` result. */
+export interface TemplateTag {
+  type: "expression" | "class-member";
+  tagName: "template";
+  contents: string;
+  range: Range;
+  startRange: Range;
+  contentRange: Range;
+  endRange: Range;
+}
+
+/** A syntax error in the JavaScript or TypeScript, with offsets in UTF-16 code units. */
+export interface JsSyntaxError {
+  message: string;
+  start: number;
+  end: number;
+}
+
+export interface FileOptions {
+  /**
+   * Decides the language. Names that end in `.gjs`, `.js`, `.mjs` or `.cjs`
+   * are JavaScript, and any other name, or none, is TypeScript.
+   */
+  filename?: string;
+}
+
+/**
+ * Finds the `<template>` tags of a gjs or gts file with one parse of its
+ * JavaScript. It never throws on a syntax error. A tag with no closing tag
+ * is left out of `templates`, and its error is in `errors`.
+ */
+export function findTemplateTags(
+  source: string,
+  options?: FileOptions,
+): { templates: TemplateTag[]; errors: JsSyntaxError[] };
+
+export interface Position {
+  line: number;
+  column: number;
+}
+
+export interface Node {
+  type: string;
+  start: number;
+  end: number;
+  [key: string]: unknown;
+}
+
+/** An error that a template parser recovered from, with its place in the whole file when it has one. */
+export interface TemplateError {
+  name: string;
+  message: string;
+  code?: string;
+  range?: [number, number];
+  start?: number;
+  end?: number;
+  loc?: { start: Position; end: Position };
+}
+
+export interface File {
+  type: "File";
+  program: Node;
+  /** Always empty for now. */
+  comments: Node[];
+  errors: JsSyntaxError[];
+  templateErrors: TemplateError[];
+  start: number;
+  end: number;
+  visitorKeys: Record<string, string[]>;
+}
+
+/**
+ * Parses a gjs or gts file into one ESTree tree: the JavaScript in
+ * oxc-parser's shape and each template in ember-estree's shape. Nodes that
+ * are not converted yet have the type `"Unconverted"`. It never throws on a
+ * syntax error.
+ */
+export function parseFile(source: string, options?: FileOptions): File;
+
+/** The child keys of each Glimmer node type. */
+export const glimmerVisitorKeys: Record<string, string[]>;

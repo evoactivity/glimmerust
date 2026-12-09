@@ -27,3 +27,25 @@ These are the changes from upstream:
 
 The ASTv2 exports are not ported, and are re-exported from the real
 `@glimmer/syntax` package.
+
+## Whole gjs and gts files
+
+`glimmerust/gjs` (`gjs/index.js`) works on whole gjs and gts files. The
+JavaScript or TypeScript is parsed by a fork of Biome's parser that reads
+`<template>` tags, and each template by the Rust Glimmer parser with
+recovery. Neither function throws on a syntax error.
+
+- `findTemplateTags(source, { filename })` returns `{ templates, errors }`.
+  Each template has the shape of an item of content-tag's
+  `Preprocessor.parse` result.
+- `parseFile(source, { filename })` returns one ESTree tree for the file, in
+  the shape of ember-estree's `toTree`: the JavaScript as oxc-parser gives
+  it, and each template as ember-estree gives it. Rust converts Biome's tree
+  and the Glimmer trees (`src/estree`), and writes the result into a
+  transfer buffer as `src/transfer/estree.rs` describes.
+  `estree/read-nodes.js` reads it into plain objects. Nodes that are not
+  converted yet have the type `Unconverted`, with their Biome syntax kind in
+  `biomeKind`.
+
+`estree/read-nodes.js` and `estree/glimmer-visitor-keys.js` are generated
+from the types in `src/estree/nodes` by `pnpm codegen`.

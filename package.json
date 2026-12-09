@@ -21,7 +21,10 @@
       }
     },
     "./syntax": "./js/index.js",
-    "./gjs": "./js/gjs/index.js"
+    "./gjs": {
+      "types": "./js/gjs/index.d.ts",
+      "default": "./js/gjs/index.js"
+    }
   },
   "files": [
     "js",

@@ -3,7 +3,7 @@
 mod attributes;
 mod parse;
 
-pub use parse::parse_schema;
+pub use parse::{parse_estree_schema, parse_schema};
 
 /// The types that are written by hand-written code on both sides, rather than
 /// by generated code.
@@ -15,6 +15,32 @@ pub const BUILT_IN_TYPES: &[&str] = &[
     "StripFlags",
     "ParseError",
 ];
+
+/// The built-in types of the ESTree schema, written by the hand-written
+/// parts of `src/transfer` and read by `js/estree/reader.js`.
+/// `src/estree/values.rs` defines them.
+pub const ESTREE_BUILT_IN_TYPES: &[&str] = &[
+    "String",
+    "bool",
+    "f64",
+    "Text",
+    "Span",
+    "GlimmerSpan",
+    "Loc",
+    "StripCode",
+];
+
+/// Which set of AST types a schema describes, which decides the attributes
+/// it may use and the code generated for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flavour {
+    /// The Glimmer template tree in `src/ast/nodes.rs`, read in JavaScript
+    /// with upstream's builders.
+    Glimmer,
+    /// The ESTree nodes in `src/estree/nodes`, read in JavaScript as plain
+    /// objects.
+    Estree,
+}
 
 pub struct Schema {
     /// The types in the order they appear in the source file.
@@ -28,8 +54,23 @@ pub enum TypeDef {
 
 pub struct StructDef {
     pub name: String,
-    /// The method of `js/v1/parser-builders.js` that builds the node.
+    /// The method of `js/v1/parser-builders.js` that builds the node. Every
+    /// Glimmer struct has one, and no ESTree struct does.
     pub builder: String,
+    /// The ESTree `type`, when it differs from the struct name.
+    pub type_name: Option<String>,
+    /// JavaScript properties, such as `value: null`, that the ESTree reader
+    /// puts just after `type`. They can use the values read for the fields.
+    pub js_fields: Option<String>,
+    /// The ESTree reader sets `parent` on the nodes of the fields marked
+    /// `visit` or `parent`, as ember-estree does for Glimmer nodes.
+    pub parent_links: bool,
+    /// The ESTree object has no `type`, as for a regular expression's
+    /// `regex`.
+    pub no_type: bool,
+    /// A function of `js/estree/reader.js` that the ESTree reader calls
+    /// with each node it builds.
+    pub js_hook: Option<String>,
     /// Whether the builder is given the struct's name as `type`.
     pub pass_type: bool,
     /// A JavaScript expression given to the builder as `value`, for nodes
@@ -58,6 +99,11 @@ pub struct FieldDef {
     /// The field is not given to the builder. It is set on the built node,
     /// and only when it is not `None`.
     pub assign_if_some: bool,
+    /// The ESTree property is only there in TypeScript files.
+    pub ts: bool,
+    /// The ESTree reader sets `parent` on this field's nodes, without
+    /// listing the field in the visitor keys.
+    pub parent: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -88,6 +134,11 @@ impl Schema {
 }
 
 impl StructDef {
+    /// The ESTree `type`.
+    pub fn get_type_name(&self) -> &str {
+        self.type_name.as_deref().unwrap_or(&self.name)
+    }
+
     pub fn has_loc(&self) -> bool {
         self.fields.iter().any(|field| {
             field.name == "loc" && field.field_type == FieldType::Named("SourceSpan".into())

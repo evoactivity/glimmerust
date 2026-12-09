@@ -1,0 +1,62 @@
+//! Writes the values of the ESTree tree that are not nodes, and the result
+//! of parsing a whole file. `js/estree/reader.js` reads them.
+//!
+//! The nodes are written as the Glimmer nodes are (see the module comment
+//! in `mod.rs`), with these values:
+//!
+//! - A `Text` is a string, which is a slice of the file or its own bytes.
+//! - A `Span` is the UTF-16 offsets of its start and end.
+//! - A `GlimmerSpan` is a `Span`, then a `Loc` of the same range.
+//! - A `Loc` is the line and column of the start, then of the end. Lines
+//!   count from 1 and columns from 0, in UTF-16 code units.
+//! - A `StripCode` is one byte, as strip flags are.
+//!
+//! The result is the `Program`, then the JavaScript syntax errors, each a
+//! message and a `Span`.
+
+use super::write_estree::write_program;
+use super::writer::Writer;
+use crate::estree::{GlimmerSpan, Loc, Program, Span, Text};
+use crate::gjs::JsSyntaxError;
+
+impl Writer<'_> {
+    pub(super) fn write_text(&mut self, text: &Text) {
+        match text {
+            Text::Source(span) => {
+                self.write_u32(super::SOURCE_SLICE);
+                self.write_file_span(span);
+            }
+            Text::Owned(text) => self.write_plain_string(text),
+        }
+    }
+
+    pub(super) fn write_file_span(&mut self, span: &Span) {
+        self.write_u32(self.get_utf16_offset(span.start as usize));
+        self.write_u32(self.get_utf16_offset(span.end as usize));
+    }
+
+    pub(super) fn write_glimmer_span(&mut self, span: &GlimmerSpan) {
+        self.write_file_span(&span.0);
+        self.write_loc(&Loc(span.0));
+    }
+
+    pub(super) fn write_loc(&mut self, loc: &Loc) {
+        for byte in [loc.0.start, loc.0.end] {
+            let position = self.get_position(byte as usize);
+            self.write_usize(position.line);
+            self.write_usize(position.column);
+        }
+    }
+}
+
+/// Writes a converted file into a new buffer.
+pub fn encode_file(program: &Program, errors: &[JsSyntaxError], source: &str) -> Vec<u8> {
+    let mut writer = Writer::new(source);
+    write_program(&mut writer, program);
+    writer.write_length(errors.len());
+    for error in errors {
+        writer.write_plain_string(&error.message);
+        writer.write_file_span(&Span::new(error.start, error.end));
+    }
+    writer.into_bytes()
+}
