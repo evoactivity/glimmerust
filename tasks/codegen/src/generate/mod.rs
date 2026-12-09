@@ -8,7 +8,9 @@ mod visitor_keys;
 pub use estree_reader::generate_estree_reader;
 pub use js_reader::generate_js_reader;
 pub use rust_writer::generate_rust_writer;
-pub use visitor_keys::{generate_estree_visitor_keys, generate_visitor_keys};
+pub use visitor_keys::{
+    generate_estree_file_visitor_keys, generate_estree_visitor_keys, generate_visitor_keys,
+};
 
 /// The first line of every generated file, after the comment marker.
 const GENERATED_NOTICE: &str =

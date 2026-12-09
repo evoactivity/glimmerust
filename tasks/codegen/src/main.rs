@@ -23,6 +23,7 @@ const ESTREE_NODES_PATH: &str = "src/estree/nodes";
 const ESTREE_WRITER_PATH: &str = "src/transfer/write_estree.rs";
 const ESTREE_READER_PATH: &str = "js/estree/read-nodes.js";
 const ESTREE_VISITOR_KEYS_PATH: &str = "js/estree/glimmer-visitor-keys.js";
+const ESTREE_FILE_VISITOR_KEYS_PATH: &str = "js/estree/visitor-keys.js";
 
 fn main() -> ExitCode {
     let check = std::env::args().any(|argument| argument == "--check");
@@ -93,6 +94,10 @@ fn generate_all(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
         (
             ESTREE_VISITOR_KEYS_PATH,
             generate::generate_estree_visitor_keys(&estree_schema),
+        ),
+        (
+            ESTREE_FILE_VISITOR_KEYS_PATH,
+            generate::generate_estree_file_visitor_keys(&estree_schema)?,
         ),
     ])
 }

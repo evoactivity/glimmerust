@@ -5,8 +5,9 @@
 //! These types are the source for the code that moves the tree to
 //! JavaScript. `pnpm codegen` (the tool in `tasks/codegen`) reads every file
 //! in this folder other than this one, in the order of their names, and
-//! writes `src/transfer/write_estree.rs`, `js/estree/read-nodes.js` and
-//! `js/estree/glimmer-visitor-keys.js`. Run it after changing a type here.
+//! writes `src/transfer/write_estree.rs`, `js/estree/read-nodes.js`,
+//! `js/estree/glimmer-visitor-keys.js` and `js/estree/visitor-keys.js`. Run
+//! it after changing a type here.
 //!
 //! Each struct becomes a plain object with its `type` first, then a property
 //! for each field, in field order and in camel case. A `Span` field gives
@@ -32,6 +33,10 @@
 //! - `ts` gives the property only in TypeScript files. It is still written
 //!   to the buffer, so give it its default value in JavaScript files.
 //! - `visit` lists the field in the Glimmer visitor keys.
+//! - `no_visit` leaves a field that holds nodes out of the visitor keys of
+//!   the whole tree (`js/estree/visitor-keys.js`), as oxc-parser does for
+//!   `Program.hashbang`. Without it, a struct without `parent_links` lists
+//!   every field that holds nodes, in field order.
 //! - `parent` sets `parent` on the field's nodes, without listing it.
 //! - `assign_if_some` adds the property only when it is not `None`.
 //! - `skip` leaves the field out of the transfer.

@@ -94,6 +94,7 @@ export interface File {
   templateErrors: TemplateError[];
   start: number;
   end: number;
+  /** The same object as {@link fileVisitorKeys}. */
   visitorKeys: Record<string, string[]>;
 }
 
@@ -107,5 +108,13 @@ export interface File {
  */
 export function parseFile(source: string, options: FileOptions): File;
 
-/** The child keys of each Glimmer node type. */
+/** The child keys of each Glimmer node type, as ember-estree gives them. */
 export const glimmerVisitorKeys: Record<string, string[]>;
+
+/**
+ * The child keys of every node type that `parseFile` can give, in the order
+ * that ESLint should visit them: oxc-parser's keys for the ESTree and
+ * TypeScript-ESTree types, and {@link glimmerVisitorKeys} for the Glimmer
+ * types. `parseFile` returns this object as `visitorKeys`.
+ */
+export const fileVisitorKeys: Record<string, string[]>;

@@ -104,6 +104,8 @@ pub struct MethodDefinition {
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(any(), transfer(type_name = "TSAbstractMethodDefinition"))]
 pub struct TsAbstractMethodDefinition {
+    /// Not a visitor key, as in oxc-parser.
+    #[cfg_attr(any(), transfer(no_visit))]
     pub decorators: Vec<Decorator>,
     pub key: Expression,
     pub value: Expression,
@@ -157,6 +159,8 @@ pub struct TsAbstractPropertyDefinition {
     pub key: Expression,
     #[cfg_attr(any(), transfer(ts))]
     pub type_annotation: Option<TsTypeAnnotation>,
+    /// Not a visitor key, as in oxc-parser.
+    #[cfg_attr(any(), transfer(no_visit))]
     pub value: Option<Expression>,
     pub computed: bool,
     pub r#static: bool,
@@ -214,6 +218,8 @@ pub struct TsAbstractAccessorProperty {
     pub key: Expression,
     #[cfg_attr(any(), transfer(ts))]
     pub type_annotation: Option<TsTypeAnnotation>,
+    /// Not a visitor key, as in oxc-parser.
+    #[cfg_attr(any(), transfer(no_visit))]
     pub value: Option<Expression>,
     pub computed: bool,
     pub r#static: bool,

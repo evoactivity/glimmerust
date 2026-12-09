@@ -86,7 +86,8 @@ pub struct TsEmptyBodyFunctionExpression {
     pub params: Vec<Pattern>,
     #[cfg_attr(any(), transfer(ts))]
     pub return_type: Option<Box<TsTypeAnnotation>>,
-    /// Always `None`.
+    /// Always `None`, and not a visitor key, as in oxc-parser.
+    #[cfg_attr(any(), transfer(no_visit))]
     pub body: Option<BlockStatement>,
     /// Always false.
     pub expression: bool,
@@ -104,7 +105,8 @@ pub struct ArrowFunctionExpression {
     #[cfg_attr(any(), transfer(ts))]
     pub return_type: Option<Box<TsTypeAnnotation>>,
     pub body: ArrowFunctionBody,
-    /// Always `None`.
+    /// Always `None`, and not a visitor key, as in oxc-parser.
+    #[cfg_attr(any(), transfer(no_visit))]
     pub id: Option<Identifier>,
     /// Always false.
     pub generator: bool,

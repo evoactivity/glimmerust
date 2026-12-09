@@ -88,6 +88,9 @@ pub struct FieldDef {
     pub skip: bool,
     /// The field is listed in `visitorKeys`.
     pub visit: bool,
+    /// The field holds ESTree nodes but is not one of the visitor keys of
+    /// the whole file's tree, as oxc-parser leaves it out.
+    pub no_visit: bool,
     /// The name of the builder argument, when it differs from the field name.
     pub rename: Option<String>,
     /// A `bool` field of the same struct. When it is true, the strip flags

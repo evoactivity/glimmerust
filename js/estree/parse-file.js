@@ -16,6 +16,7 @@ import {
 import generatedGlimmerVisitorKeys from "./glimmer-visitor-keys.js";
 import { readComment, readProgram } from "./read-nodes.js";
 import { finishFile, startFile } from "./reader.js";
+import generatedVisitorKeys from "./visitor-keys.js";
 
 /**
  * The child keys of each Glimmer node type, as ember-estree gives them,
@@ -24,6 +25,16 @@ import { finishFile, startFile } from "./reader.js";
 export const glimmerVisitorKeys = {
   ...generatedGlimmerVisitorKeys,
   GlimmerProgram: ["body", "blockParamNodes"],
+};
+
+/**
+ * The child keys of every node type that `parseFile` can give, in the order
+ * that ESLint should visit them. ESTree and TypeScript-ESTree types have
+ * oxc-parser's keys, and Glimmer types have ember-estree's.
+ */
+export const fileVisitorKeys = {
+  ...generatedVisitorKeys,
+  GlimmerProgram: glimmerVisitorKeys.GlimmerProgram,
 };
 
 /**
@@ -71,7 +82,7 @@ export function parseFile(source, options) {
     errors,
     start: program.start,
     end: program.end,
-    visitorKeys: glimmerVisitorKeys,
+    visitorKeys: fileVisitorKeys,
     templateErrors,
   };
 }

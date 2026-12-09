@@ -16,6 +16,7 @@ pub struct TransferAttributes {
     pub no_visitor_keys: bool,
     pub skip: bool,
     pub visit: bool,
+    pub no_visit: bool,
     pub rename: Option<String>,
     pub empty_if: Option<String>,
     pub default_if_none: Option<String>,
@@ -45,6 +46,7 @@ impl TransferAttributes {
     pub fn has_field_keys(&self) -> bool {
         self.skip
             || self.visit
+            || self.no_visit
             || self.rename.is_some()
             || self.empty_if.is_some()
             || self.default_if_none.is_some()
@@ -78,6 +80,7 @@ pub fn read_transfer_attributes(attributes: &[Attribute]) -> syn::Result<Transfe
                 "no_visitor_keys" => result.no_visitor_keys = true,
                 "skip" => result.skip = true,
                 "visit" => result.visit = true,
+                "no_visit" => result.no_visit = true,
                 "rename" => result.rename = Some(read_string()?),
                 "empty_if" => result.empty_if = Some(read_string()?),
                 "default_if_none" => result.default_if_none = Some(read_string()?),

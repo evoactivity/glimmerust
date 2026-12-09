@@ -47,5 +47,7 @@ recovery. Neither function throws on a syntax error.
   converted yet have the type `Unconverted`, with their Biome syntax kind in
   `biomeKind`.
 
-`estree/read-nodes.js` and `estree/glimmer-visitor-keys.js` are generated
-from the types in `src/estree/nodes` by `pnpm codegen`.
+`estree/read-nodes.js`, `estree/glimmer-visitor-keys.js` and
+`estree/visitor-keys.js` are generated from the types in `src/estree/nodes`
+by `pnpm codegen`. `estree/visitor-keys.js` has the child keys of every node
+type in the tree, which `glimmerust/gjs` exports as `fileVisitorKeys`.

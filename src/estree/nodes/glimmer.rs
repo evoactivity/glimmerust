@@ -292,6 +292,8 @@ pub struct GlimmerVarHead {
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(any(), transfer(type_name = "PathExpression"))]
 pub struct RawPathExpression {
+    /// Not a visitor key, as ember-estree does not visit the heads of paths.
+    #[cfg_attr(any(), transfer(no_visit))]
     pub head: RawHead,
     pub tail: Vec<Text>,
     pub original: Text,

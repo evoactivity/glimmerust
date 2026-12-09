@@ -1,5 +1,5 @@
 import chai from "chai";
-import { glimmerVisitorKeys, parseFile } from "glimmerust/gjs";
+import { fileVisitorKeys, parseFile } from "glimmerust/gjs";
 import { startReading, stopReading } from "../../js/parser/reader.js";
 import { readUnconverted } from "../../js/estree/read-nodes.js";
 
@@ -12,7 +12,7 @@ describe("parseFile", function () {
     expect(file.type).to.equal("File");
     expect(file.errors).to.deep.equal([]);
     expect(file.templateErrors).to.deep.equal([]);
-    expect(file.visitorKeys).to.equal(glimmerVisitorKeys);
+    expect(file.visitorKeys).to.equal(fileVisitorKeys);
     expect(file.program).to.deep.equal({
       type: "Program",
       body: [

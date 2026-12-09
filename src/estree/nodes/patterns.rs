@@ -99,8 +99,8 @@ pub struct RestElement {
     pub optional: bool,
     #[cfg_attr(any(), transfer(ts))]
     pub type_annotation: Option<Box<TsTypeAnnotation>>,
-    /// Always `None`.
-    #[cfg_attr(any(), transfer(ts))]
+    /// Always `None`, and not a visitor key, as in oxc-parser.
+    #[cfg_attr(any(), transfer(ts, no_visit))]
     pub value: Option<Expression>,
     pub span: Span,
 }
@@ -132,7 +132,8 @@ pub struct RecoveredRestElement {
     pub optional: bool,
     #[cfg_attr(any(), transfer(ts))]
     pub type_annotation: Option<Box<TsTypeAnnotation>>,
-    #[cfg_attr(any(), transfer(ts))]
+    /// Not a visitor key, as in oxc-parser.
+    #[cfg_attr(any(), transfer(ts, no_visit))]
     pub value: Option<Expression>,
     pub recovered: Text,
     pub span: Span,
@@ -241,8 +242,8 @@ pub struct AssignmentRestElement {
     pub optional: bool,
     #[cfg_attr(any(), transfer(ts))]
     pub type_annotation: Option<Box<TsTypeAnnotation>>,
-    /// Always `None`.
-    #[cfg_attr(any(), transfer(ts))]
+    /// Always `None`, and not a visitor key, as in oxc-parser.
+    #[cfg_attr(any(), transfer(ts, no_visit))]
     pub value: Option<Expression>,
     pub span: Span,
 }

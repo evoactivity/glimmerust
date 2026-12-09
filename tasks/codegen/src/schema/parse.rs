@@ -85,8 +85,15 @@ fn read_struct(item: &syn::ItemStruct, flavour: Flavour) -> Result<StructDef, St
         if attributes.has_struct_keys() {
             return Err(format!("{name}.{field_name} has a struct attribute"));
         }
-        if flavour == Flavour::Glimmer && (attributes.ts || attributes.parent) {
+        if flavour == Flavour::Glimmer
+            && (attributes.ts || attributes.parent || attributes.no_visit)
+        {
             return Err(format!("{name}.{field_name} has an ESTree attribute"));
+        }
+        if attributes.visit && attributes.no_visit {
+            return Err(format!(
+                "{name}.{field_name} has both `visit` and `no_visit`"
+            ));
         }
         fields.push(FieldDef {
             field_type: read_type(&field.ty)
@@ -94,6 +101,7 @@ fn read_struct(item: &syn::ItemStruct, flavour: Flavour) -> Result<StructDef, St
             name: field_name,
             skip: attributes.skip,
             visit: attributes.visit,
+            no_visit: attributes.no_visit,
             rename: attributes.rename,
             empty_if: attributes.empty_if,
             default_if_none: attributes.default_if_none,

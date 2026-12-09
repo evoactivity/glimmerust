@@ -8,6 +8,8 @@ pub struct Program {
     pub body: Vec<Statement>,
     /// `"module"` or `"script"`.
     pub source_type: Text,
+    /// Not a visitor key, as in oxc-parser.
+    #[cfg_attr(any(), transfer(no_visit))]
     pub hashbang: Option<Hashbang>,
     pub span: Span,
 }
