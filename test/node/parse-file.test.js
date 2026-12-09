@@ -205,4 +205,26 @@ describe("parseFile", function () {
     expect(body[1].expression.value).to.equal(16n);
     expect(body[1].expression.bigint).to.equal("16");
   });
+
+  it("converts statements and module declarations", function () {
+    const source =
+      "export * as a from 'b';\nexport = c;\nfor (const d of e) { if (d) break; }";
+    const body = parseFile(source, { filename: "a.gts" }).program.body;
+    expect(body.map((node) => node.type)).to.deep.equal([
+      "ExportAllDeclaration",
+      "TSExportAssignment",
+      "ForOfStatement",
+    ]);
+    expect(body[0]).to.deep.include({ exportKind: "value", start: 0, end: 23 });
+    expect(body[2].left).to.deep.include({
+      type: "VariableDeclaration",
+      kind: "const",
+    });
+    expect(body[2].body.body[0].consequent).to.deep.equal({
+      type: "BreakStatement",
+      label: null,
+      start: 64,
+      end: 70,
+    });
+  });
 });

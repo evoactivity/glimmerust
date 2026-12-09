@@ -723,6 +723,80 @@ export function readExportDefaultValue() {
   }
 }
 
+export function readExportAllDeclaration() {
+  const exported = readU8() === 0 ? null : readModuleExportName();
+  const source = readStringLiteral();
+  const attributes = readList(readImportAttribute);
+  const exportKind = readString();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "ExportAllDeclaration", exported, source, attributes, exportKind, start, end }
+    : { type: "ExportAllDeclaration", exported, source, attributes, start, end };
+}
+
+export function readTsExportAssignment() {
+  const expression = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSExportAssignment", expression, start, end };
+}
+
+export function readTsNamespaceExportDeclaration() {
+  const id = readIdentifier();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSNamespaceExportDeclaration", id, start, end };
+}
+
+export function readTsImportEqualsDeclaration() {
+  const id = readPattern();
+  const moduleReference = readTsModuleReference();
+  const importKind = readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSImportEqualsDeclaration", id, moduleReference, importKind, start, end };
+}
+
+export function readTsModuleReference() {
+  switch (readU8()) {
+    case 0:
+      return readIdentifier();
+    case 1:
+      return readTsModuleQualifiedName();
+    case 2:
+      return readTsExternalModuleReference();
+    default:
+      throw new Error("Unknown TsModuleReference in the transfer buffer");
+  }
+}
+
+export function readTsModuleQualifiedName() {
+  const left = readTsModuleEntityName();
+  const right = readIdentifier();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSQualifiedName", left, right, start, end };
+}
+
+export function readTsModuleEntityName() {
+  switch (readU8()) {
+    case 0:
+      return readIdentifier();
+    case 1:
+      return readTsModuleQualifiedName();
+    default:
+      throw new Error("Unknown TsModuleEntityName in the transfer buffer");
+  }
+}
+
+export function readTsExternalModuleReference() {
+  const expression = readStringLiteral();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSExternalModuleReference", expression, start, end };
+}
+
 export function readIdentifier() {
   const decorators = readList(readDecorator);
   const name = readString();
@@ -923,10 +997,16 @@ export function readStatement() {
     case 23:
       return readWithStatement();
     case 24:
-      return readRecoveredStatement();
+      return readExportAllDeclaration();
     case 25:
-      return readRecoveredBlock();
+      return readTsExportAssignment();
     case 26:
+      return readTsNamespaceExportDeclaration();
+    case 27:
+      return readRecoveredStatement();
+    case 28:
+      return readRecoveredBlock();
+    case 29:
       return readUnconverted();
     default:
       throw new Error("Unknown Statement in the transfer buffer");
@@ -950,8 +1030,10 @@ export function readDeclaration() {
     case 1:
       return readClassDeclaration();
     case 2:
-      return readRecoveredStatement();
+      return readTsImportEqualsDeclaration();
     case 3:
+      return readRecoveredStatement();
+    case 4:
       return readUnconverted();
     default:
       throw new Error("Unknown Declaration in the transfer buffer");

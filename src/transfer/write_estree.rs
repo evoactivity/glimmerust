@@ -802,6 +802,90 @@ pub(super) fn write_export_default_value(writer: &mut Writer, node: &ExportDefau
     }
 }
 
+pub(super) fn write_export_all_declaration(writer: &mut Writer, node: &ExportAllDeclaration) {
+    match &node.exported {
+        Some(value) => {
+            writer.write_u8(1);
+            write_module_export_name(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    write_string_literal(writer, &node.source);
+    writer.write_length(node.attributes.len());
+    for item in &node.attributes {
+        write_import_attribute(writer, item);
+    }
+    writer.write_text(&node.export_kind);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_export_assignment(writer: &mut Writer, node: &TsExportAssignment) {
+    write_expression(writer, &node.expression);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_namespace_export_declaration(
+    writer: &mut Writer,
+    node: &TsNamespaceExportDeclaration,
+) {
+    write_identifier(writer, &node.id);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_import_equals_declaration(
+    writer: &mut Writer,
+    node: &TsImportEqualsDeclaration,
+) {
+    write_pattern(writer, &node.id);
+    write_ts_module_reference(writer, &node.module_reference);
+    writer.write_text(&node.import_kind);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_module_reference(writer: &mut Writer, node: &TsModuleReference) {
+    match node {
+        TsModuleReference::Identifier(value) => {
+            writer.write_u8(0);
+            write_identifier(writer, value);
+        }
+        TsModuleReference::QualifiedName(value) => {
+            writer.write_u8(1);
+            write_ts_module_qualified_name(writer, value);
+        }
+        TsModuleReference::External(value) => {
+            writer.write_u8(2);
+            write_ts_external_module_reference(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_ts_module_qualified_name(writer: &mut Writer, node: &TsModuleQualifiedName) {
+    write_ts_module_entity_name(writer, &node.left);
+    write_identifier(writer, &node.right);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_module_entity_name(writer: &mut Writer, node: &TsModuleEntityName) {
+    match node {
+        TsModuleEntityName::Identifier(value) => {
+            writer.write_u8(0);
+            write_identifier(writer, value);
+        }
+        TsModuleEntityName::QualifiedName(value) => {
+            writer.write_u8(1);
+            write_ts_module_qualified_name(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_ts_external_module_reference(
+    writer: &mut Writer,
+    node: &TsExternalModuleReference,
+) {
+    write_string_literal(writer, &node.expression);
+    writer.write_file_span(&node.span);
+}
+
 pub(super) fn write_identifier(writer: &mut Writer, node: &Identifier) {
     writer.write_length(node.decorators.len());
     for item in &node.decorators {
@@ -1073,16 +1157,28 @@ pub(super) fn write_statement(writer: &mut Writer, node: &Statement) {
             writer.write_u8(23);
             write_with_statement(writer, value);
         }
-        Statement::Recovered(value) => {
+        Statement::ExportAll(value) => {
             writer.write_u8(24);
+            write_export_all_declaration(writer, value);
+        }
+        Statement::TsExportAssignment(value) => {
+            writer.write_u8(25);
+            write_ts_export_assignment(writer, value);
+        }
+        Statement::TsNamespaceExport(value) => {
+            writer.write_u8(26);
+            write_ts_namespace_export_declaration(writer, value);
+        }
+        Statement::Recovered(value) => {
+            writer.write_u8(27);
             write_recovered_statement(writer, value);
         }
         Statement::RecoveredBlock(value) => {
-            writer.write_u8(25);
+            writer.write_u8(28);
             write_recovered_block(writer, value);
         }
         Statement::Unconverted(value) => {
-            writer.write_u8(26);
+            writer.write_u8(29);
             write_unconverted(writer, value);
         }
     }
@@ -1110,12 +1206,16 @@ pub(super) fn write_declaration(writer: &mut Writer, node: &Declaration) {
             writer.write_u8(1);
             write_class_declaration(writer, value);
         }
-        Declaration::Recovered(value) => {
+        Declaration::TsImportEquals(value) => {
             writer.write_u8(2);
+            write_ts_import_equals_declaration(writer, value);
+        }
+        Declaration::Recovered(value) => {
+            writer.write_u8(3);
             write_recovered_statement(writer, value);
         }
         Declaration::Unconverted(value) => {
-            writer.write_u8(3);
+            writer.write_u8(4);
             write_unconverted(writer, value);
         }
     }

@@ -1,9 +1,10 @@
 //! Statements and declarations.
 
 use super::{
-    AssignmentTarget, ClassDeclaration, Directive, ExportDefaultDeclaration,
+    AssignmentTarget, ClassDeclaration, Directive, ExportAllDeclaration, ExportDefaultDeclaration,
     ExportNamedDeclaration, Expression, GlimmerTemplate, Identifier, ImportDeclaration, Pattern,
-    RecoveredBlock, RecoveredStatement, Unconverted,
+    RecoveredBlock, RecoveredStatement, TsExportAssignment, TsImportEqualsDeclaration,
+    TsNamespaceExportDeclaration, Unconverted,
 };
 use crate::estree::values::{Span, Text};
 
@@ -38,6 +39,9 @@ pub enum Statement {
     Debugger(Box<DebuggerStatement>),
     With(Box<WithStatement>),
     // Modules family: add variants here.
+    ExportAll(Box<ExportAllDeclaration>),
+    TsExportAssignment(Box<TsExportAssignment>),
+    TsNamespaceExport(Box<TsNamespaceExportDeclaration>),
     Recovered(Box<RecoveredStatement>),
     RecoveredBlock(Box<RecoveredBlock>),
     Unconverted(Box<Unconverted>),
@@ -61,6 +65,7 @@ pub enum Declaration {
     // Functions family: add variants here.
     // TS declarations family: add variants here.
     // Modules family: add variants here.
+    TsImportEquals(Box<TsImportEqualsDeclaration>),
     Recovered(Box<RecoveredStatement>),
     Unconverted(Box<Unconverted>),
 }
