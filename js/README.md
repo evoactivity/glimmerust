@@ -4,7 +4,9 @@
 parser, built to WebAssembly, parses each template. `parser/decode.js` then
 builds the ASTv1 nodes from the JSON that `src/transfer` writes.
 
-The files in `source/` and `v1/` are converted from
+The files in `source/`, `traversal/` and `v1/`, and `keywords.js`,
+`get-template-locals.js`, `syntax-error.js` and `generation/util.js`, are
+converted from
 `packages/@glimmer/syntax/lib` in the
 [ember.js repository](https://github.com/emberjs/ember.js), at commit
 `12945a4529`. The types were stripped with Node's `stripTypeScriptTypes`, and
@@ -18,5 +20,5 @@ These are the changes from upstream:
 - `v1/public-builders.js` imports `isVoidTag` from `generation/void-tags.js`,
   which has the void element list from upstream's `generation/printer.ts`.
 
-The parts of `@glimmer/syntax` that are not ported yet, such as `print` and
-`traverse`, are re-exported from the real package.
+The parts of `@glimmer/syntax` that are not ported yet are re-exported from
+the real package. These are `print` and the ASTv2 exports.

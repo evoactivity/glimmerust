@@ -12,3 +12,14 @@ export { SourceSlice } from "./source/slice.js";
 export { hasSpan, loc, maybeLoc, SpanList } from "./source/span-list.js";
 export { default as builders } from "./v1/public-builders.js";
 export { isVoidTag, getVoidTags } from "./generation/void-tags.js";
+export { getTemplateLocals } from "./get-template-locals.js";
+export { isKeyword, KEYWORDS_TYPES } from "./keywords.js";
+export { cannotRemoveNode, cannotReplaceNode } from "./traversal/errors.js";
+export { default as WalkerPath } from "./traversal/path.js";
+export { default as traverse } from "./traversal/traverse.js";
+export { default as Walker } from "./traversal/walker.js";
+/** @deprecated use WalkerPath instead */
+export { default as Path } from "./traversal/walker.js";
+export { default as visitorKeys } from "./v1/visitor-keys.js";
+export { sortByLoc } from "./generation/util.js";
+export { generateSyntaxError } from "./syntax-error.js";

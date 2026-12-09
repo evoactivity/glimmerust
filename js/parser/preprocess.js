@@ -1,8 +1,11 @@
 // `preprocess`, which parses a template into ASTv1 nodes with the Rust
 // parser. This is in upstream's parser/tokenizer-event-handlers.ts.
 
-// Stage 7 of the port replaces these with glimmerust's own.
-import { print, traverse, Walker } from "@glimmer/syntax";
+// Stage 7 of the port replaces this with glimmerust's own.
+import { print } from "@glimmer/syntax";
+
+import traverse from "../traversal/traverse.js";
+import Walker from "../traversal/walker.js";
 
 import { Source } from "../source/source.js";
 import publicBuilder from "../v1/public-builders.js";

@@ -40,3 +40,7 @@ export function deprecate() {}
 export function asPresentArray(list) {
   return list;
 }
+
+export function unwrap(value) {
+  return value;
+}
