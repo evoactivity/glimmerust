@@ -6,13 +6,14 @@
 
 mod expressions;
 mod helpers;
+mod recovery;
 mod statements;
 
 use std::collections::VecDeque;
 
 use crate::source::Span;
 
-use super::ast::Program;
+use super::ast::{Expression, Program};
 use super::error::{line_number, Error, ErrorKind};
 use super::lexer::{Lexer, Token, TokenKind};
 
@@ -73,22 +74,33 @@ pub(crate) struct Parser<'a> {
     last_end: usize,
     /// Whether any token was read yet.
     started: bool,
+    /// Whether errors are recorded in `errors` instead of returned.
+    recover: bool,
+    pub(crate) errors: Vec<Error>,
+    /// The paths of the blocks whose closing tags have not been read yet.
+    open_blocks: Vec<Expression>,
+    /// Whether the end of the template was reported inside a block.
+    reported_end: bool,
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn new(source: &'a str, square_is_segment: bool) -> Parser<'a> {
+    pub(crate) fn new(source: &'a str, square_is_segment: bool, recover: bool) -> Parser<'a> {
         Parser {
             source,
             lexer: Lexer::new(source, square_is_segment),
             lookahead: VecDeque::new(),
             last_end: 0,
             started: false,
+            recover,
+            errors: Vec::new(),
+            open_blocks: Vec::new(),
+            reported_end: false,
         }
     }
 
     // root : program EOF
     pub(crate) fn parse_root(&mut self) -> Result<Program> {
-        let program = self.program()?;
+        let program = self.program(false)?;
         self.expect(&[T::Eof])?;
         Ok(program)
     }

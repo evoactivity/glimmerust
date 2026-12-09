@@ -40,8 +40,9 @@ impl<'s> Parser<'s> {
             body: Vec::new(),
             block_params: locals,
             loc: loc.clone(),
+            errors: None,
         };
-        let Parent::Template(template) =
+        let Parent::Template(mut template) =
             self.parse_program(Parent::Template(template), program.body)?
         else {
             unreachable!("parse_program returns the node it is given");
@@ -49,6 +50,9 @@ impl<'s> Parser<'s> {
         // Upstream does not check that the tokenizer ended in a state where
         // the template is complete, so `<foo` is an empty template.
         self.builder.report_pending_error_at_end(loc.end())?;
+        if self.builder.recover {
+            template.errors = Some(std::mem::take(&mut self.builder.errors));
+        }
         Ok(template)
     }
 
@@ -92,6 +96,7 @@ impl<'s> Parser<'s> {
             ),
             hbs::Statement::Content(content) => self.content_statement(content),
             hbs::Statement::Comment(comment) => self.comment_statement(comment),
+            hbs::Statement::Invalid(invalid) => self.invalid_statement(invalid),
         }
     }
 
@@ -286,7 +291,7 @@ impl<'s> Parser<'s> {
     /// the node to the comment and returns `true`. The tokenizer may be part
     /// of the way through a `-` or `--` that is not followed by `>`, so those
     /// are added first, as the tokenizer would add them.
-    fn append_to_html_comment(&mut self, node_loc: Span) -> Result<bool> {
+    pub(super) fn append_to_html_comment(&mut self, node_loc: Span) -> Result<bool> {
         use TokenizerState as S;
         let pending = match self.tokenizer.state {
             S::Comment | S::CommentStart => "",

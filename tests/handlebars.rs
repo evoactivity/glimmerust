@@ -165,6 +165,7 @@ impl Printer {
             }
             Statement::Content(content) => self.pad(&format!("CONTENT[ '{}' ]", content.value)),
             Statement::Comment(comment) => self.pad(&format!("{{{{! '{}' }}}}", comment.value)),
+            Statement::Invalid(invalid) => self.pad(&format!("INVALID[ '{}' ]", invalid.text)),
         }
     }
 
@@ -1044,5 +1045,163 @@ mod details {
         let lines: Vec<&str> = error.message.lines().collect();
         assert_eq!(lines[1], format!("...{}x{{{{foo}}", "😀".repeat(7)));
         assert_eq!(lines[2], format!("{}^", "-".repeat(3 + 20)));
+    }
+}
+
+mod recovery {
+    //! `parse_recovering`, which has no upstream counterpart.
+    use super::*;
+
+    /// The recovered program, printed, and the start of each error message.
+    #[track_caller]
+    fn recovers(template: &str, expected: &str, errors: &[&str]) {
+        let (program, found) = parse_recovering(template, ParseOptions::default());
+        assert_eq!(
+            Printer::default().program(&program),
+            format!("{expected}\n"),
+            "source: {template:?}"
+        );
+        assert_eq!(
+            found.len(),
+            errors.len(),
+            "errors of {template:?}: {found:#?}"
+        );
+        for (error, start) in found.iter().zip(errors) {
+            assert!(
+                error.message.starts_with(start),
+                "{:?} does not start with {start:?}",
+                error.message
+            );
+        }
+        // The first error is the one strict parsing gives.
+        let strict = parse(template, ParseOptions::default());
+        assert_eq!(strict.err().as_ref(), found.first(), "source: {template:?}");
+    }
+
+    #[test]
+    fn a_valid_template_has_no_errors() {
+        recovers(
+            "{{#if a}}{{b}}{{/if}}",
+            "BLOCK:\n  p%if [p%a]\n  PROGRAM:\n    {{ p%b }}",
+            &[],
+        );
+    }
+
+    #[test]
+    fn a_broken_mustache_becomes_invalid_text() {
+        recovers(
+            "a {{foo bar=}} b",
+            "CONTENT[ 'a ' ]\nINVALID[ '{{foo bar=}}' ]\nCONTENT[ ' b' ]",
+            &["Parse error on line 1:"],
+        );
+        recovers("{{}}", "INVALID[ '{{}}' ]", &["Parse error on line 1:"]);
+    }
+
+    #[test]
+    fn a_mustache_ends_before_a_tag_that_interrupts_it() {
+        recovers(
+            "{{foo \"<b>\" <div>",
+            "INVALID[ '{{foo \"<b>\" ' ]\nCONTENT[ '<div>' ]",
+            &["Parse error on line 1:"],
+        );
+    }
+
+    #[test]
+    fn an_unclosed_comment_runs_to_the_end() {
+        recovers(
+            "{{!-- open",
+            "INVALID[ '{{!-- open' ]",
+            &["Lexical error on line 1."],
+        );
+    }
+
+    #[test]
+    fn an_unclosed_block_ends_at_the_end() {
+        recovers(
+            "{{#if a}}{{#each b}}x",
+            "BLOCK:\n  p%if [p%a]\n  PROGRAM:\n    BLOCK:\n      p%each [p%b]\n      PROGRAM:\n        CONTENT[ 'x' ]",
+            &["Parse error on line 1:", "if is not closed - 1:3"],
+        );
+    }
+
+    #[test]
+    fn a_closing_tag_for_an_outer_block_closes_the_inner_one() {
+        recovers(
+            "{{#if a}}{{#each b}}x{{/if}}",
+            "BLOCK:\n  p%if [p%a]\n  PROGRAM:\n    BLOCK:\n      p%each [p%b]\n      PROGRAM:\n        CONTENT[ 'x' ]",
+            &["each doesn't match if - 1:12"],
+        );
+    }
+
+    #[test]
+    fn a_closing_tag_for_no_open_block_becomes_invalid_text() {
+        recovers(
+            "{{#if a}}x{{/each}}y{{/if}}",
+            "BLOCK:\n  p%if [p%a]\n  PROGRAM:\n    CONTENT[ 'x' ]\n    INVALID[ '{{/each}}' ]\n    CONTENT[ 'y' ]",
+            &["if doesn't match each - 1:3"],
+        );
+        recovers(
+            "x{{/if}}y",
+            "CONTENT[ 'x' ]\nINVALID[ '{{/if}}' ]\nCONTENT[ 'y' ]",
+            &["Parse error on line 1:"],
+        );
+    }
+
+    #[test]
+    fn an_else_where_none_is_allowed_becomes_invalid_text() {
+        recovers(
+            "{{else}}",
+            "INVALID[ '{{else}}' ]",
+            &["Parse error on line 1:"],
+        );
+        recovers(
+            "{{#if a}}x{{else}}y{{else}}z{{/if}}",
+            "BLOCK:\n  p%if [p%a]\n  PROGRAM:\n    CONTENT[ 'x' ]\n  {{^}}\n    CONTENT[ 'y' ]\n    INVALID[ '{{else}}' ]\n    CONTENT[ 'z' ]",
+            &["Parse error on line 1:"],
+        );
+    }
+
+    #[test]
+    fn a_broken_else_if_becomes_invalid_text_in_the_block() {
+        recovers(
+            "{{#if a}}x{{else if (}}y{{/if}}",
+            "BLOCK:\n  p%if [p%a]\n  PROGRAM:\n    CONTENT[ 'x' ]\n    INVALID[ '{{else if (}}' ]\n    CONTENT[ 'y' ]",
+            &["Parse error on line 1:"],
+        );
+    }
+
+    #[test]
+    fn an_else_on_a_decorator_block_is_kept() {
+        let (program, errors) = parse_recovering(
+            "{{#*inline \"a\"}}x{{else}}y{{/inline}}",
+            ParseOptions::default(),
+        );
+        assert!(block(first(&program)).inverse.is_some());
+        assert_eq!(errors[0].message, "Unexpected inverse block on decorator");
+    }
+
+    #[test]
+    fn an_unclosed_raw_block_ends_at_the_end() {
+        let (program, errors) = parse_recovering("{{{{raw}}}}", ParseOptions::default());
+        assert_eq!(block(first(&program)).loc.end, 11);
+        assert!(errors[0].message.ends_with("got '1'"));
+    }
+
+    #[test]
+    fn text_no_rule_matches_becomes_invalid_text() {
+        recovers(
+            "a\0b",
+            "CONTENT[ 'a' ]\nINVALID[ '\0' ]\nCONTENT[ 'b' ]",
+            &["Lexical error on line 1."],
+        );
+    }
+
+    #[test]
+    fn whitespace_control_still_applies() {
+        let (program, _) = parse_recovering("  {{#if a}}\n  x\n", ParseOptions::default());
+        assert_eq!(
+            content_value(&block(&program.body[1]).program.as_ref().unwrap().body[0]),
+            "  x\n"
+        );
     }
 }

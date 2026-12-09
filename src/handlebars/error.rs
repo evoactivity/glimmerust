@@ -23,6 +23,9 @@ pub enum ErrorKind {
     InvalidPath,
     /// A decorator block with an `{{else}}`.
     InverseOnDecorator,
+    /// A block with no closing tag. Only recovery reports this, for each
+    /// block after the first that the end of the template leaves open.
+    Unclosed,
 }
 
 impl Error {

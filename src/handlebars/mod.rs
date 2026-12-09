@@ -38,8 +38,42 @@ pub fn parse(source: &str, options: ParseOptions) -> Result<Program, Error> {
     Ok(program)
 }
 
+/// Parses a template like [parse], but carries on after errors, so that it
+/// always gives a program. Text that cannot be parsed becomes an
+/// [InvalidStatement], and a block with no closing tag ends where the block
+/// around it ends. The first error is the one that [parse] returns.
+pub fn parse_recovering(source: &str, options: ParseOptions) -> (Program, Vec<Error>) {
+    let (mut program, errors) = parse_without_processing_recovering(source, options);
+    whitespace::strip_whitespace(&mut program, options.ignore_standalone);
+    (program, errors)
+}
+
+/// [parse_without_processing], recovering from errors as [parse_recovering]
+/// does.
+pub fn parse_without_processing_recovering(
+    source: &str,
+    options: ParseOptions,
+) -> (Program, Vec<Error>) {
+    let mut parser = parser::Parser::new(source, options.square == SquareSyntax::Segment, true);
+    let program = match parser.parse_root() {
+        Ok(program) => program,
+        // Recovery records every error it knows of. This keeps any other
+        // error, with an empty program.
+        Err(error) => {
+            parser.errors.push(error);
+            Program {
+                body: Vec::new(),
+                block_params: None,
+                chained: false,
+                loc: None,
+            }
+        }
+    };
+    (program, parser.errors)
+}
+
 /// Parses a template without whitespace control, so all content is kept
 /// as it is. This is `parseWithoutProcessing` in `@handlebars/parser`.
 pub fn parse_without_processing(source: &str, options: ParseOptions) -> Result<Program, Error> {
-    parser::Parser::new(source, options.square == SquareSyntax::Segment).parse_root()
+    parser::Parser::new(source, options.square == SquareSyntax::Segment, false).parse_root()
 }

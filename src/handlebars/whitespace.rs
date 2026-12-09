@@ -114,6 +114,8 @@ impl WhitespaceControl {
                 ..Strip::default()
             }),
             Statement::Content(_) => None,
+            // Invalid text is not whitespace, and it has no `~`.
+            Statement::Invalid(_) => Some(Strip::default()),
         }
     }
 

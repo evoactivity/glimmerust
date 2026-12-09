@@ -12,6 +12,9 @@ pub struct Template {
     /// The names that are in scope in the template, from the `locals` option.
     pub block_params: Vec<String>,
     pub loc: SourceSpan,
+    /// The errors that were recovered from, in the order they were found.
+    /// It is `None` unless the template was parsed with `recover: true`.
+    pub errors: Option<Vec<crate::parser::ParseError>>,
 }
 
 /// The program of a block, such as the part of `{{#if x}}...{{/if}}`

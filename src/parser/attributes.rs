@@ -37,6 +37,19 @@ impl Builder<'_> {
         }
     }
 
+    /// Adds text that was not read by the HTML tokenizer to the value.
+    pub(super) fn append_text_to_attribute(&mut self, text: TextNode) {
+        let source = self.source;
+        let attribute = self.current_attr();
+        match &mut attribute.current_part {
+            Some(current) => {
+                current.chars.push_str(&text.chars);
+                current.loc = current.loc.extend(&text.loc, source);
+            }
+            None => attribute.current_part = Some(text),
+        }
+    }
+
     pub(super) fn append_dynamic_attribute_value_part(&mut self, part: MustacheStatement) {
         self.finalize_text_part();
         let attribute = self.current_attr();

@@ -1,18 +1,45 @@
 //! Statements: content, comments, mustaches, blocks and partials.
 
 use super::helpers::*;
-use super::{Parser, Result, EXPRESSION_STARTS, STATEMENT_STARTS, T};
+use super::{recovery, Parser, Result, EXPRESSION_STARTS, STATEMENT_STARTS, T};
 use crate::handlebars::ast::*;
 use crate::handlebars::lexer::{Token, TokenKind};
 
 impl Parser<'_> {
     // program : statement*
-    pub(super) fn program(&mut self) -> Result<Program> {
+    //
+    // `allow_inverse` says whether an `{{else}}` can end the program, which
+    // only matters when recovering.
+    pub(super) fn program(&mut self, allow_inverse: bool) -> Result<Program> {
         let mut body = Vec::new();
-        while self.at(STATEMENT_STARTS)? {
-            body.push(self.statement()?);
+        if self.recover {
+            while let Some(statement) = self.recovering_statement(allow_inverse) {
+                body.push(statement);
+            }
+        } else {
+            while self.at(STATEMENT_STARTS)? {
+                body.push(self.statement()?);
+            }
         }
         Ok(prepare_program(body, None))
+    }
+
+    /// Reads the closing tag of a block opened with `open`, which is the
+    /// last of `open_blocks`. When recovering, a block with no closing tag
+    /// of its own gives `None`.
+    fn finish_block(
+        &mut self,
+        open: &Expression,
+    ) -> Result<Option<(Option<Expression>, StripFlags)>> {
+        self.open_blocks.pop();
+        if !self.recover {
+            let (path, strip) = self.close_block()?;
+            return Ok(Some((Some(path), strip)));
+        }
+        Ok(match self.recovering_close(open) {
+            recovery::Close::Matched(strip) => Some((None, strip)),
+            recovery::Close::Missing => None,
+        })
     }
 
     pub(super) fn statement(&mut self) -> Result<Statement> {
@@ -118,16 +145,19 @@ impl Parser<'_> {
         let (params, hash) = self.params_and_hash()?;
         let close = self.expect_close(&[T::Close])?;
         let open_strip = strip_flags(&open.text, &close.text);
-        let program = self.program()?;
-        let (close_path, close_strip) = self.close_block()?;
-        validate_close(&name, close_path.original(), self.source)?;
+        self.open_blocks.push(name.clone());
+        let program = self.program(false)?;
+        let close = self.finish_block(&name)?;
+        if let Some((Some(close_path), _)) = &close {
+            validate_close(&name, close_path.original(), self.source)?;
+        }
         Ok(Statement::PartialBlock(PartialBlockStatement {
             name,
             params,
             hash,
             program,
             open_strip,
-            close_strip,
+            close_strip: close.map(|(_, strip)| strip).unwrap_or_default(),
             loc: self.span_from(open.span.start),
         }))
     }
@@ -144,8 +174,20 @@ impl Parser<'_> {
             let token = self.bump()?;
             contents.push(Statement::Content(content(token)));
         }
-        let close = self.expect(&[T::Content, T::EndRawBlock])?;
-        validate_close(&path, Original::String(&close.text), self.source)?;
+        match self.expect(&[T::Content, T::EndRawBlock]) {
+            Ok(close) => {
+                let valid = validate_close(&path, Original::String(&close.text), self.source);
+                self.record(valid)?;
+            }
+            // The end of the template, which ends the block. The lexer is
+            // still inside it, so it starts again outside.
+            Err(error) if self.recover => {
+                self.errors.push(error);
+                self.lexer.restart_at(self.source.len());
+                self.lookahead.clear();
+            }
+            Err(error) => return Err(error),
+        }
 
         let loc = self.span_from(open.span.start);
         Ok(Statement::Block(BlockStatement {
@@ -170,43 +212,59 @@ impl Parser<'_> {
     // block : openBlock program inverseChain? closeBlock
     pub(super) fn block(&mut self) -> Result<Statement> {
         let open = self.open_tag()?;
-        let program = self.program()?;
+        self.open_blocks.push(open.path.clone());
+        let program = self.program(true)?;
         let inverse = self.inverse_chain()?;
-        let (close_path, close_strip) = self.close_block()?;
+        let close = self.finish_block(&open.path)?;
         let loc = self.span_from(open.start);
-        let block = prepare_block(
-            open,
-            program,
-            inverse,
-            Some((Some(&close_path), close_strip)),
-            false,
-            loc,
-            self.source,
-        )?;
+        let close = close.as_ref().map(|(path, strip)| (path.as_ref(), *strip));
+        self.finish_prepare_block(open, program, inverse, close, false, loc)
+    }
+
+    /// Checks the closing name and that a decorator block has no `{{else}}`,
+    /// then builds the block. When recovering, the closing name was checked
+    /// already, and an `{{else}}` on a decorator block is recorded as an
+    /// error and kept.
+    fn finish_prepare_block(
+        &mut self,
+        open: OpenTag,
+        program: Program,
+        inverse: Option<InverseAndProgram>,
+        close: Option<(Option<&Expression>, StripFlags)>,
+        inverted: bool,
+        loc: crate::source::Span,
+    ) -> Result<Statement> {
+        if let Some((Some(close_path), _)) = close {
+            validate_close(&open.path, close_path.original(), self.source)?;
+        }
+        // Only `{{#*` opens a decorator block. Jison gives the other opening
+        // tags no `open`, so they never do.
+        if open.open.contains("#*") && inverse.is_some() {
+            let error = inverse_on_decorator();
+            if !self.recover {
+                return Err(error);
+            }
+            self.errors.push(error);
+        }
+        let close_strip = close.map(|(_, strip)| strip);
+        let block = prepare_block(open, program, inverse, close_strip, inverted, loc);
         Ok(Statement::Block(block))
     }
 
     // block : openInverse program inverseAndProgram? closeBlock
     pub(super) fn inverse_block(&mut self) -> Result<Statement> {
         let open = self.open_tag()?;
-        let program = self.program()?;
+        self.open_blocks.push(open.path.clone());
+        let program = self.program(true)?;
         let inverse = if self.at(&[T::Inverse])? {
             Some(self.inverse_and_program()?)
         } else {
             None
         };
-        let (close_path, close_strip) = self.close_block()?;
+        let close = self.finish_block(&open.path)?;
         let loc = self.span_from(open.start);
-        let block = prepare_block(
-            open,
-            program,
-            inverse,
-            Some((Some(&close_path), close_strip)),
-            true,
-            loc,
-            self.source,
-        )?;
-        Ok(Statement::Block(block))
+        let close = close.as_ref().map(|(path, strip)| (path.as_ref(), *strip));
+        self.finish_prepare_block(open, program, inverse, close, true, loc)
     }
 
     // openBlock : OPEN_BLOCK helperName expr* hash? blockParams? CLOSE
@@ -261,13 +319,12 @@ impl Parser<'_> {
             T::OpenInverseChain => {
                 let open = self.open_tag()?;
                 let strip = open.strip;
-                let program = self.program()?;
+                let program = self.program(true)?;
                 let program_loc = program.loc;
                 let nested = self.inverse_chain()?;
                 let loc = self.span_from(open.start);
-                let nested_strip = nested.as_ref().map(|nested| nested.strip);
-                let close = nested_strip.map(|strip| (None, strip));
-                let inverse = prepare_block(open, program, nested, close, false, loc, self.source)?;
+                let close_strip = nested.as_ref().map(|nested| nested.strip);
+                let inverse = prepare_block(open, program, nested, close_strip, false, loc);
                 let mut program = prepare_program(vec![Statement::Block(inverse)], program_loc);
                 program.chained = true;
                 Ok(Some(InverseAndProgram {
@@ -283,7 +340,7 @@ impl Parser<'_> {
     // inverseAndProgram : INVERSE program
     pub(super) fn inverse_and_program(&mut self) -> Result<InverseAndProgram> {
         let inverse = self.bump()?;
-        let program = self.program()?;
+        let program = self.program(false)?;
         Ok(InverseAndProgram {
             strip: strip_flags(&inverse.text, &inverse.text),
             program,

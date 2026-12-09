@@ -119,6 +119,7 @@ enum State {
     Escl,
 }
 
+#[derive(Clone)]
 pub(crate) struct Lexer<'a> {
     source: &'a str,
     position: usize,
@@ -138,6 +139,17 @@ impl<'a> Lexer<'a> {
             square_is_segment,
             repeated_text: Vec::new(),
         }
+    }
+
+    /// Where the next token starts, unless whitespace is skipped first.
+    pub(crate) fn position(&self) -> usize {
+        self.position
+    }
+
+    /// Continues reading at `offset`, outside any mustache.
+    pub(crate) fn restart_at(&mut self, offset: usize) {
+        self.position = offset;
+        self.states = vec![State::Initial];
     }
 
     pub(crate) fn next_token(&mut self) -> Result<Token, Error> {

@@ -22,6 +22,15 @@ pub enum Statement {
     PartialBlock(PartialBlockStatement),
     Content(ContentStatement),
     Comment(CommentStatement),
+    /// Text that could not be parsed, such as `{{foo bar=}}`, kept as it is
+    /// written. Only [crate::handlebars::parse_recovering] makes these.
+    Invalid(InvalidStatement),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct InvalidStatement {
+    pub text: String,
+    pub loc: Span,
 }
 
 /// Whether a `~` strips the whitespace before (`open`) or after (`close`).
@@ -272,6 +281,7 @@ impl Statement {
             Statement::PartialBlock(node) => node.loc,
             Statement::Content(node) => node.loc,
             Statement::Comment(node) => node.loc,
+            Statement::Invalid(node) => node.loc,
         }
     }
 }

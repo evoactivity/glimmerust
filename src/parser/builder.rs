@@ -81,6 +81,9 @@ pub(super) struct Builder<'s> {
     pub current_node: Option<CurrentNode>,
     pub current_attribute: Option<Attribute>,
     pub pending_error: Option<PendingError>,
+    /// Whether errors are recorded in `errors` instead of returned.
+    pub recover: bool,
+    pub errors: Vec<super::ParseError>,
     /// Where the `<` of the last tag or comment is.
     pub tag_open: Position,
 }
@@ -93,6 +96,8 @@ impl<'s> Builder<'s> {
             current_node: None,
             current_attribute: None,
             pending_error: None,
+            recover: false,
+            errors: Vec::new(),
             tag_open: Position { line: 0, column: 0 },
         }
     }

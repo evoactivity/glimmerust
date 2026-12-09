@@ -173,31 +173,16 @@ pub(super) fn prepare_block(
     open: OpenTag,
     mut program: Program,
     inverse_and_program: Option<InverseAndProgram>,
-    close: Option<(Option<&Expression>, StripFlags)>,
+    close_strip: Option<StripFlags>,
     inverted: bool,
     loc: Span,
-    source: &str,
-) -> Result<BlockStatement> {
-    if let Some((Some(close_path), _)) = close {
-        validate_close(&open.path, close_path.original(), source)?;
-    }
-
-    // Only `{{#*` opens a decorator block. Jison gives the other opening
-    // tags no `open`, so they never do.
+) -> BlockStatement {
     let decorator = open.open.contains("#*");
-    let close_strip = close.map(|(_, strip)| strip);
     program.block_params = open.block_params;
 
     let mut inverse = None;
     let mut inverse_strip = None;
     if let Some(mut inverse_and_program) = inverse_and_program {
-        if decorator {
-            return Err(Error {
-                kind: ErrorKind::InverseOnDecorator,
-                message: "Unexpected inverse block on decorator".to_owned(),
-                span: None,
-            });
-        }
         if inverse_and_program.chain {
             if let Some(Statement::Block(first)) = inverse_and_program.program.body.first_mut() {
                 first.close_strip = close_strip;
@@ -213,7 +198,7 @@ pub(super) fn prepare_block(
         (Some(program), inverse)
     };
 
-    Ok(BlockStatement {
+    BlockStatement {
         decorator,
         path: open.path,
         params: open.params,
@@ -224,7 +209,15 @@ pub(super) fn prepare_block(
         inverse_strip,
         close_strip,
         loc,
-    })
+    }
+}
+
+pub(super) fn inverse_on_decorator() -> Error {
+    Error {
+        kind: ErrorKind::InverseOnDecorator,
+        message: "Unexpected inverse block on decorator".to_owned(),
+        span: None,
+    }
 }
 
 pub(super) fn prepare_program(body: Vec<Statement>, loc: Option<Span>) -> Program {
