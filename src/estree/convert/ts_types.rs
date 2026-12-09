@@ -62,9 +62,9 @@ impl Converter<'_> {
     )]
     pub(super) fn convert_type_member(&self, member: &AnyTsTypeMember) -> TsSignature {
         match member {
-            // TS types family. A bogus member has no stand-in yet.
-            AnyTsTypeMember::JsBogusMember(_)
-            | AnyTsTypeMember::TsCallSignatureTypeMember(_)
+            AnyTsTypeMember::JsBogusMember(bogus) => self.bogus(bogus.syntax()),
+            // TS types family.
+            AnyTsTypeMember::TsCallSignatureTypeMember(_)
             | AnyTsTypeMember::TsConstructSignatureTypeMember(_)
             | AnyTsTypeMember::TsGetterSignatureTypeMember(_)
             | AnyTsTypeMember::TsIndexSignatureTypeMember(_)

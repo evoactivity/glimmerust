@@ -86,6 +86,22 @@ pub struct RecoveredTsType {
     pub span: Span,
 }
 
+/// A member of an object type or an interface: a property signature whose
+/// key is a [RecoveredIdentifier].
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(any(), transfer(type_name = "TSPropertySignature"))]
+pub struct RecoveredTsSignature {
+    pub computed: bool,
+    pub optional: bool,
+    pub readonly: bool,
+    pub key: RecoveredIdentifier,
+    pub type_annotation: Option<TsTypeAnnotation>,
+    pub accessibility: Option<Text>,
+    pub r#static: bool,
+    pub recovered: Text,
+    pub span: Span,
+}
+
 /// An import specifier whose names are a [RecoveredIdentifier].
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(any(), transfer(type_name = "ImportSpecifier"))]

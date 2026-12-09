@@ -953,6 +953,30 @@ pub(super) fn write_recovered_ts_type(writer: &mut Writer, node: &RecoveredTsTyp
     writer.write_file_span(&node.span);
 }
 
+pub(super) fn write_recovered_ts_signature(writer: &mut Writer, node: &RecoveredTsSignature) {
+    writer.write_bool(node.computed);
+    writer.write_bool(node.optional);
+    writer.write_bool(node.readonly);
+    write_recovered_identifier(writer, &node.key);
+    match &node.type_annotation {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_annotation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    match &node.accessibility {
+        Some(value) => {
+            writer.write_u8(1);
+            writer.write_text(value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_bool(node.r#static);
+    writer.write_text(&node.recovered);
+    writer.write_file_span(&node.span);
+}
+
 pub(super) fn write_recovered_import_specifier(
     writer: &mut Writer,
     node: &RecoveredImportSpecifier,
@@ -1096,8 +1120,12 @@ pub(super) fn write_ts_type(writer: &mut Writer, node: &TsType) {
 
 pub(super) fn write_ts_signature(writer: &mut Writer, node: &TsSignature) {
     match node {
-        TsSignature::Unconverted(value) => {
+        TsSignature::Recovered(value) => {
             writer.write_u8(0);
+            write_recovered_ts_signature(writer, value);
+        }
+        TsSignature::Unconverted(value) => {
+            writer.write_u8(1);
             write_unconverted(writer, value);
         }
     }

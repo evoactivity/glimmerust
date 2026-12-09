@@ -1,6 +1,6 @@
 //! TypeScript types, type annotations, and type parameters and arguments.
 
-use super::{Pattern, RecoveredTsType, Unconverted};
+use super::{Pattern, RecoveredTsSignature, RecoveredTsType, Unconverted};
 use crate::estree::values::Span;
 
 /// A type annotation, such as `: number`. Its span starts at the colon.
@@ -24,6 +24,7 @@ pub enum TsType {
 #[derive(Clone, Debug, PartialEq)]
 pub enum TsSignature {
     // TS types family: add variants here.
+    Recovered(Box<RecoveredTsSignature>),
     Unconverted(Box<Unconverted>),
 }
 

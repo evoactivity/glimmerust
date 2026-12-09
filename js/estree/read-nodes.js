@@ -848,6 +848,20 @@ export function readRecoveredTsType() {
   return { type: "TSTypeReference", typeName, typeArguments, recovered, start, end };
 }
 
+export function readRecoveredTsSignature() {
+  const computed = readBool();
+  const optional = readBool();
+  const readonly = readBool();
+  const key = readRecoveredIdentifier();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const accessibility = readU8() === 0 ? null : readString();
+  const static_ = readBool();
+  const recovered = readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSPropertySignature", computed, optional, readonly, key, typeAnnotation, accessibility, static: static_, recovered, start, end };
+}
+
 export function readRecoveredImportSpecifier() {
   const imported = readRecoveredIdentifier();
   const local = readRecoveredIdentifier();
@@ -967,6 +981,8 @@ export function readTsType() {
 export function readTsSignature() {
   switch (readU8()) {
     case 0:
+      return readRecoveredTsSignature();
+    case 1:
       return readUnconverted();
     default:
       throw new Error("Unknown TsSignature in the transfer buffer");
