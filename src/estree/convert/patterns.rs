@@ -43,7 +43,6 @@ impl Converter<'_> {
 
     /// The left side of an assignment, or of `for (x in y)` and
     /// `for (x of y)`.
-    #[expect(dead_code, reason = "the expressions and statements families call it")]
     pub(super) fn convert_assignment_pattern(
         &self,
         pattern: &AnyJsAssignmentPattern,

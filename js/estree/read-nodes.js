@@ -889,10 +889,44 @@ export function readStatement() {
     case 6:
       return readGlimmerTemplate();
     case 7:
-      return readRecoveredStatement();
+      return readBlockStatement();
     case 8:
-      return readRecoveredBlock();
+      return readIfStatement();
     case 9:
+      return readForStatement();
+    case 10:
+      return readForInStatement();
+    case 11:
+      return readForOfStatement();
+    case 12:
+      return readWhileStatement();
+    case 13:
+      return readDoWhileStatement();
+    case 14:
+      return readSwitchStatement();
+    case 15:
+      return readTryStatement();
+    case 16:
+      return readThrowStatement();
+    case 17:
+      return readReturnStatement();
+    case 18:
+      return readBreakStatement();
+    case 19:
+      return readContinueStatement();
+    case 20:
+      return readLabeledStatement();
+    case 21:
+      return readEmptyStatement();
+    case 22:
+      return readDebuggerStatement();
+    case 23:
+      return readWithStatement();
+    case 24:
+      return readRecoveredStatement();
+    case 25:
+      return readRecoveredBlock();
+    case 26:
       return readUnconverted();
     default:
       throw new Error("Unknown Statement in the transfer buffer");
@@ -962,6 +996,171 @@ export function readBlock() {
     default:
       throw new Error("Unknown Block in the transfer buffer");
   }
+}
+
+export function readIfStatement() {
+  const test = readExpression();
+  const consequent = readStatement();
+  const alternate = readU8() === 0 ? null : readStatement();
+  const start = readU32();
+  const end = readU32();
+  return { type: "IfStatement", test, consequent, alternate, start, end };
+}
+
+export function readForStatement() {
+  const init = readU8() === 0 ? null : readForInit();
+  const test = readU8() === 0 ? null : readExpression();
+  const update = readU8() === 0 ? null : readExpression();
+  const body = readStatement();
+  const start = readU32();
+  const end = readU32();
+  return { type: "ForStatement", init, test, update, body, start, end };
+}
+
+export function readForInit() {
+  switch (readU8()) {
+    case 0:
+      return readVariableDeclaration();
+    case 1:
+      return readExpression();
+    default:
+      throw new Error("Unknown ForInit in the transfer buffer");
+  }
+}
+
+export function readForInStatement() {
+  const left = readForLeft();
+  const right = readExpression();
+  const body = readStatement();
+  const start = readU32();
+  const end = readU32();
+  return { type: "ForInStatement", left, right, body, start, end };
+}
+
+export function readForOfStatement() {
+  const await_ = readBool();
+  const left = readForLeft();
+  const right = readExpression();
+  const body = readStatement();
+  const start = readU32();
+  const end = readU32();
+  return { type: "ForOfStatement", await: await_, left, right, body, start, end };
+}
+
+export function readForLeft() {
+  switch (readU8()) {
+    case 0:
+      return readVariableDeclaration();
+    case 1:
+      return readAssignmentTarget();
+    default:
+      throw new Error("Unknown ForLeft in the transfer buffer");
+  }
+}
+
+export function readWhileStatement() {
+  const test = readExpression();
+  const body = readStatement();
+  const start = readU32();
+  const end = readU32();
+  return { type: "WhileStatement", test, body, start, end };
+}
+
+export function readDoWhileStatement() {
+  const body = readStatement();
+  const test = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "DoWhileStatement", body, test, start, end };
+}
+
+export function readSwitchStatement() {
+  const discriminant = readExpression();
+  const cases = readList(readSwitchCase);
+  const start = readU32();
+  const end = readU32();
+  return { type: "SwitchStatement", discriminant, cases, start, end };
+}
+
+export function readSwitchCase() {
+  const test = readU8() === 0 ? null : readExpression();
+  const consequent = readList(readStatement);
+  const start = readU32();
+  const end = readU32();
+  return { type: "SwitchCase", test, consequent, start, end };
+}
+
+export function readTryStatement() {
+  const block = readBlock();
+  const handler = readU8() === 0 ? null : readCatchClause();
+  const finalizer = readU8() === 0 ? null : readBlock();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TryStatement", block, handler, finalizer, start, end };
+}
+
+export function readCatchClause() {
+  const param = readU8() === 0 ? null : readPattern();
+  const body = readBlock();
+  const start = readU32();
+  const end = readU32();
+  return { type: "CatchClause", param, body, start, end };
+}
+
+export function readThrowStatement() {
+  const argument = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "ThrowStatement", argument, start, end };
+}
+
+export function readReturnStatement() {
+  const argument = readU8() === 0 ? null : readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "ReturnStatement", argument, start, end };
+}
+
+export function readBreakStatement() {
+  const label = readU8() === 0 ? null : readIdentifier();
+  const start = readU32();
+  const end = readU32();
+  return { type: "BreakStatement", label, start, end };
+}
+
+export function readContinueStatement() {
+  const label = readU8() === 0 ? null : readIdentifier();
+  const start = readU32();
+  const end = readU32();
+  return { type: "ContinueStatement", label, start, end };
+}
+
+export function readLabeledStatement() {
+  const label = readIdentifier();
+  const body = readStatement();
+  const start = readU32();
+  const end = readU32();
+  return { type: "LabeledStatement", label, body, start, end };
+}
+
+export function readEmptyStatement() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "EmptyStatement", start, end };
+}
+
+export function readDebuggerStatement() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "DebuggerStatement", start, end };
+}
+
+export function readWithStatement() {
+  const object = readExpression();
+  const body = readStatement();
+  const start = readU32();
+  const end = readU32();
+  return { type: "WithStatement", object, body, start, end };
 }
 
 export function readTsTypeAnnotation() {
