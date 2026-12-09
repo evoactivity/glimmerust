@@ -496,6 +496,24 @@ mod details {
     use super::*;
 
     #[test]
+    fn a_lone_carriage_return_ends_a_line() {
+        // Upstream gives this mustache line 2 but the element line 1, as its
+        // `Source` does not count a lone `\r`. The port counts it everywhere.
+        let template = "<p>\r{{a}}</p>";
+        let ast = parse(template);
+        let element = first_element(&ast);
+        assert_eq!(
+            located(template, &element.loc),
+            "\"<p>\\r{{a}}</p>\" 1:0-2:9"
+        );
+        assert_eq!(
+            located(template, element.children[1].loc()),
+            "\"{{a}}\" 2:0-2:5"
+        );
+        assert_eq!(located(template, &ast.loc), "\"<p>\\r{{a}}</p>\" 1:0-2:9");
+    }
+
+    #[test]
     fn block_params_in_an_end_tag_fail() {
         // Upstream fails here with a TypeError, as an end tag has no params.
         assert_eq!(

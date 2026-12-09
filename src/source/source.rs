@@ -7,14 +7,15 @@ const UNKNOWN_MODULE: &str = "an unknown module";
 pub struct Source {
     text: String,
     module: String,
-    /// The byte offset of each `\n` in `text`.
+    /// The byte offset of the character that ends each line, which is a
+    /// `\n`, or a `\r` that no `\n` follows.
     newline_offsets: Vec<usize>,
 }
 
 impl Source {
     pub fn new(text: impl Into<String>, module: Option<&str>) -> Source {
         let text = text.into();
-        let newline_offsets = text.match_indices('\n').map(|(offset, _)| offset).collect();
+        let newline_offsets = line_end_offsets(&text);
         Source {
             text,
             module: module.unwrap_or(UNKNOWN_MODULE).to_owned(),
@@ -100,4 +101,20 @@ impl Source {
             _ => self.newline_offsets[line_index - 1] + 1,
         }
     }
+}
+
+/// The byte offsets of the line breaks in `text`. A lone `\r` is a line
+/// break, as it is for the Handlebars parser and the HTML tokenizer. Upstream
+/// `Source` only counts `\n`, which makes its locations disagree with theirs
+/// after a lone `\r`.
+fn line_end_offsets(text: &str) -> Vec<usize> {
+    let bytes = text.as_bytes();
+    bytes
+        .iter()
+        .enumerate()
+        .filter(|&(index, &byte)| {
+            byte == b'\n' || (byte == b'\r' && bytes.get(index + 1) != Some(&b'\n'))
+        })
+        .map(|(index, _)| index)
+        .collect()
 }

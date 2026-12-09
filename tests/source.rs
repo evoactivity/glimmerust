@@ -169,6 +169,20 @@ fn offset_of_a_newline_is_on_the_line_it_ends() {
 }
 
 #[test]
+fn a_lone_carriage_return_ends_a_line() {
+    // This differs from upstream, whose `Source` only counts `\n`, so that
+    // locations agree with the Handlebars parser and the HTML tokenizer.
+    let source = Source::new("a\rb\r\nc", None);
+    assert_eq!(source.position_for(1), Some(position(1, 1)));
+    assert_eq!(source.position_for(2), Some(position(2, 0)));
+    assert_eq!(source.offset_for_position(position(2, 0)), Some(2));
+    // A `\r\n` is one line break, which ends at the `\n`.
+    assert_eq!(source.position_for(4), Some(position(2, 2)));
+    assert_eq!(source.position_for(5), Some(position(3, 0)));
+    assert_eq!(source.offset_for_position(position(3, 0)), Some(5));
+}
+
+#[test]
 fn columns_count_utf16_code_units() {
     // "é" is 2 bytes and 1 UTF-16 unit. "😀" is 4 bytes and 2 UTF-16 units.
     let source = Source::new("é😀x\ny", None);
