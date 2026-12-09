@@ -2,26 +2,97 @@
 
 use biome_js_syntax::{
     AnyJsForInOrOfInitializer, AnyJsForInitializer, AnyJsModuleItem, AnyJsStatement,
-    AnyJsSwitchClause, AnyTsVariableAnnotation, JsBlockStatement, JsBreakStatement, JsCatchClause,
-    JsContinueStatement, JsDirectiveList, JsDoWhileStatement, JsExpressionStatement,
-    JsForInStatement, JsForOfStatement, JsForStatement, JsForVariableDeclaration, JsIfStatement,
-    JsLabel, JsLabeledStatement, JsModuleItemList, JsReturnStatement, JsStatementList,
-    JsSwitchStatement, JsSyntaxNode, JsThrowStatement, JsTryFinallyStatement, JsTryStatement,
-    JsVariableDeclaration, JsVariableDeclarator, JsWhileStatement, JsWithStatement,
-    TsTypeAnnotation,
+    AnyJsSwitchClause, AnyTsVariableAnnotation, JsArrowFunctionExpression, JsBlockStatement,
+    JsBreakStatement, JsCatchClause, JsContinueStatement, JsDirectiveList, JsDoWhileStatement,
+    JsExpressionStatement, JsForInStatement, JsForOfStatement, JsForStatement,
+    JsForVariableDeclaration, JsIfStatement, JsLabel, JsLabeledStatement, JsModuleItemList,
+    JsReturnStatement, JsStatementList, JsSwitchStatement, JsSyntaxKind, JsSyntaxNode,
+    JsThrowStatement, JsTryFinallyStatement, JsTryStatement, JsVariableDeclaration,
+    JsVariableDeclarator, JsWhileStatement, JsWithStatement, TsTypeAnnotation,
 };
-use biome_rowan::{AstNode, AstNodeList, AstSeparatedList, SyntaxResult};
+use biome_rowan::{AstNode, AstNodeList, AstSeparatedList, SyntaxResult, TriviaPieceKind};
 
 use super::Converter;
 use crate::estree::nodes::*;
 use crate::estree::values::{Span, Text};
 
-/// Whether an item is an import or an export, which makes the file a module.
-pub(super) fn is_module_declaration(item: &AnyJsModuleItem) -> bool {
-    matches!(
-        item,
-        AnyJsModuleItem::JsImport(_) | AnyJsModuleItem::JsExport(_)
-    )
+/// Whether an item makes oxc read a TypeScript file as a module: an import
+/// or an export, an `import.meta` anywhere in it, or an `await` expression
+/// outside any function.
+pub(super) fn has_module_syntax(item: &AnyJsModuleItem) -> bool {
+    match item {
+        AnyJsModuleItem::JsImport(_) | AnyJsModuleItem::JsExport(_) => true,
+        AnyJsModuleItem::AnyJsStatement(statement) => {
+            statement
+                .syntax()
+                .descendants()
+                .any(|node| match node.kind() {
+                    JsSyntaxKind::JS_IMPORT_META_EXPRESSION => true,
+                    JsSyntaxKind::JS_AWAIT_EXPRESSION => is_top_level_await(&node),
+                    _ => false,
+                })
+        }
+    }
+}
+
+/// Whether an `await` expression makes oxc read the file as a module. oxc
+/// does this for an `await` outside any function, namespace or static
+/// block, when the token after it is on the same line and is a name, a
+/// keyword or a literal, so that `await` cannot be an identifier.
+fn is_top_level_await(node: &JsSyntaxNode) -> bool {
+    let Some(await_token) = node.first_token() else {
+        return false;
+    };
+    let Some(next) = await_token.next_token() else {
+        return false;
+    };
+    // A comment with a line break counts as one.
+    let has_line_break = await_token
+        .trailing_trivia()
+        .pieces()
+        .chain(next.leading_trivia().pieces())
+        .any(|piece| {
+            matches!(
+                piece.kind(),
+                TriviaPieceKind::Newline | TriviaPieceKind::MultiLineComment
+            )
+        });
+    let kind = next.kind();
+    let is_unambiguous = !has_line_break
+        && !matches!(next.text_trimmed(), "of" | "using")
+        && !matches!(kind, JsSyntaxKind::IN_KW | JsSyntaxKind::INSTANCEOF_KW)
+        && (kind.is_keyword()
+            || matches!(
+                kind,
+                JsSyntaxKind::IDENT
+                    | JsSyntaxKind::JS_STRING_LITERAL
+                    | JsSyntaxKind::JS_NUMBER_LITERAL
+                    | JsSyntaxKind::JS_BIGINT_LITERAL
+                    // ember-estree gives oxc `void` in place of a template.
+                    | JsSyntaxKind::GLIMMER_TEMPLATE_OPENING
+            ));
+    if !is_unambiguous {
+        return false;
+    }
+    let mut child = node.clone();
+    for ancestor in node.ancestors().skip(1) {
+        match ancestor.kind() {
+            JsSyntaxKind::JS_FUNCTION_BODY
+            | JsSyntaxKind::JS_STATIC_INITIALIZATION_BLOCK_CLASS_MEMBER
+            | JsSyntaxKind::TS_MODULE_BLOCK => return false,
+            JsSyntaxKind::JS_ARROW_FUNCTION_EXPRESSION => {
+                let is_body = JsArrowFunctionExpression::cast_ref(&ancestor)
+                    .and_then(|arrow| arrow.body().ok())
+                    .is_some_and(|body| body.syntax() == &child);
+                if is_body {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+        child = ancestor;
+    }
+    true
 }
 
 impl Converter<'_> {
@@ -746,6 +817,42 @@ mod tests {
         };
         assert!(try_statement.handler.is_none());
         assert!(try_statement.finalizer.is_some());
+    }
+
+    #[test]
+    fn decides_the_source_type_as_oxc_does() {
+        let get_source_type = |source: &str| {
+            let program = convert(source, FileKind::Gts);
+            get_text(source, &program.source_type).to_string()
+        };
+        for source in [
+            "await x;",
+            "{ await 'x'; }",
+            "const a = await <template>a</template>;",
+            "import.meta.url;",
+            "function f() { import.meta.url; }",
+            "export {};",
+            "export = a;",
+        ] {
+            assert_eq!(get_source_type(source), "module", "{source}");
+        }
+        for source in [
+            "x;",
+            "async function f() { await x; }",
+            "const f = async () => await x;",
+            "class A { static { await x; } }",
+            "namespace N { await x; }",
+            "for await (const a of b) {}",
+            "await using x = y;",
+            "await -x;",
+            "await (x);",
+            "import a = require('b');",
+        ] {
+            assert_eq!(get_source_type(source), "script", "{source}");
+        }
+        // A gjs file is always a module.
+        let program = convert("x;", FileKind::Gjs);
+        assert_eq!(get_text("", &program.source_type), "module");
     }
 
     #[test]
