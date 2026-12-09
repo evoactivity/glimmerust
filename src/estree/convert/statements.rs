@@ -1,16 +1,19 @@
 //! Statements, variable declarations and the lists of statements.
 
 use biome_js_syntax::{
-    AnyJsForInOrOfInitializer, AnyJsForInitializer, AnyJsModuleItem, AnyJsStatement,
-    AnyJsSwitchClause, AnyTsVariableAnnotation, JsArrowFunctionExpression, JsBlockStatement,
-    JsBreakStatement, JsCatchClause, JsContinueStatement, JsDirectiveList, JsDoWhileStatement,
-    JsExpressionStatement, JsForInStatement, JsForOfStatement, JsForStatement,
-    JsForVariableDeclaration, JsIfStatement, JsLabel, JsLabeledStatement, JsModuleItemList,
-    JsReturnStatement, JsStatementList, JsSwitchStatement, JsSyntaxKind, JsSyntaxNode,
-    JsThrowStatement, JsTryFinallyStatement, JsTryStatement, JsVariableDeclaration,
-    JsVariableDeclarator, JsWhileStatement, JsWithStatement, TsTypeAnnotation,
+    AnyJsExpression, AnyJsForInOrOfInitializer, AnyJsForInitializer, AnyJsModuleItem,
+    AnyJsStatement, AnyJsSwitchClause, AnyTsVariableAnnotation, JsArrowFunctionExpression,
+    JsBlockStatement, JsBogusStatement, JsBreakStatement, JsCatchClause, JsContinueStatement,
+    JsDirectiveList, JsDoWhileStatement, JsExpressionStatement, JsForInStatement, JsForOfStatement,
+    JsForStatement, JsForVariableDeclaration, JsIfStatement, JsLabel, JsLabeledStatement,
+    JsModuleItemList, JsReturnStatement, JsStatementList, JsSwitchStatement, JsSyntaxKind,
+    JsSyntaxNode, JsSyntaxToken, JsThrowStatement, JsTryFinallyStatement, JsTryStatement,
+    JsVariableDeclaration, JsVariableDeclarator, JsWhileStatement, JsWithStatement,
+    TsTypeAnnotation,
 };
-use biome_rowan::{AstNode, AstNodeList, AstSeparatedList, SyntaxResult, TriviaPieceKind};
+use biome_rowan::{
+    AstNode, AstNodeList, AstSeparatedList, NodeOrToken, SyntaxResult, TriviaPieceKind,
+};
 
 use super::patterns::set_pattern_type_annotation;
 use super::Converter;
@@ -126,7 +129,7 @@ impl Converter<'_> {
         for statement in list.iter() {
             match &statement {
                 AnyJsStatement::JsBogusStatement(bogus) => {
-                    self.push_bogus_statements(bogus.syntax(), &mut statements)
+                    self.push_bogus_statement(bogus, &mut statements)
                 }
                 statement => statements.push(self.convert_statement(statement)),
             }
@@ -140,12 +143,21 @@ impl Converter<'_> {
         for item in list.iter() {
             match &item {
                 AnyJsModuleItem::AnyJsStatement(AnyJsStatement::JsBogusStatement(bogus)) => {
-                    self.push_bogus_statements(bogus.syntax(), &mut statements)
+                    self.push_bogus_statement(bogus, &mut statements)
                 }
                 item => statements.push(self.convert_module_item(item)),
             }
         }
         statements
+    }
+
+    /// Adds a bogus statement to a list: the statement rebuilt from its
+    /// children when they form one, or else its templates and stand-in.
+    fn push_bogus_statement(&self, bogus: &JsBogusStatement, statements: &mut Vec<Statement>) {
+        match self.rebuild_bogus_with(bogus) {
+            Some(statement) => statements.push(statement),
+            None => self.push_bogus_statements(bogus.syntax(), statements),
+        }
     }
 
     pub(super) fn convert_module_item(&self, item: &AnyJsModuleItem) -> Statement {
@@ -173,7 +185,9 @@ impl Converter<'_> {
                     )))
                 },
             ),
-            AnyJsStatement::JsBogusStatement(bogus) => self.bogus(bogus.syntax()),
+            AnyJsStatement::JsBogusStatement(bogus) => self
+                .rebuild_bogus_with(bogus)
+                .unwrap_or_else(|| self.bogus(bogus.syntax())),
             // Statements family.
             AnyJsStatement::JsBlockStatement(block) => {
                 Statement::Block(Box::new(self.convert_block_statement(block)))
@@ -636,12 +650,59 @@ impl Converter<'_> {
     }
 
     fn convert_with(&self, statement: &JsWithStatement) -> Statement {
-        let node = statement.syntax();
+        self.make_with(
+            statement.syntax(),
+            statement.object(),
+            statement.body(),
+            None,
+        )
+    }
+
+    fn make_with(
+        &self,
+        node: &JsSyntaxNode,
+        object: SyntaxResult<AnyJsExpression>,
+        body: SyntaxResult<AnyJsStatement>,
+        recovered: Option<Text>,
+    ) -> Statement {
         Statement::With(Box::new(WithStatement {
-            object: self.convert_required_expression(statement.object(), node, 2),
-            body: self.convert_body(statement.body(), node, 4),
+            object: self.convert_required_expression(object, node, 2),
+            body: self.convert_body(body, node, 4),
+            recovered,
             span: self.span(node),
         }))
+    }
+
+    /// Rebuilds a `with` statement from the children of a bogus statement,
+    /// when they are `with`, `(`, an expression, `)` and a statement. Biome
+    /// parses a `with` statement and then makes it bogus, because gjs and
+    /// gts files are modules and so in strict mode, where `with` is an
+    /// error. Rules such as `no-with` need the statement. The rebuilt
+    /// statement has `recovered: "bogus"`, and Biome's error is kept, as
+    /// for the class members that `rebuild_bogus_member` rebuilds.
+    fn rebuild_bogus_with(&self, bogus: &JsBogusStatement) -> Option<Statement> {
+        let node = bogus.syntax();
+        let children: Vec<_> = node.children_with_tokens().collect();
+        let [with_token, l_paren, NodeOrToken::Node(object), r_paren, NodeOrToken::Node(body)] =
+            children.as_slice()
+        else {
+            return None;
+        };
+        let is_token = |element: &NodeOrToken<_, JsSyntaxToken>, kind| matches!(element, NodeOrToken::Token(token) if token.kind() == kind);
+        if !is_token(with_token, JsSyntaxKind::WITH_KW)
+            || !is_token(l_paren, JsSyntaxKind::L_PAREN)
+            || !is_token(r_paren, JsSyntaxKind::R_PAREN)
+        {
+            return None;
+        }
+        let object = AnyJsExpression::cast_ref(object)?;
+        let body = AnyJsStatement::cast_ref(body)?;
+        Some(self.make_with(
+            node,
+            Ok(object),
+            Ok(body),
+            Some(Text::Owned("bogus".into())),
+        ))
     }
 }
 
@@ -954,6 +1015,71 @@ mod tests {
             );
         };
         assert_eq!(block.span, Span::empty(14));
+    }
+
+    #[test]
+    fn rebuilds_with_statements_from_bogus_statements() {
+        // gjs and gts files are modules, so Biome makes `with` bogus.
+        for kind in [FileKind::Gjs, FileKind::Gts] {
+            let source = "with (a.b) { c; }\nif (x) with (y) <template>z</template>";
+            let program = convert(source, kind);
+            let Statement::With(with) = &program.body[0] else {
+                panic!("expected a with statement, got {:?}", program.body[0]);
+            };
+            assert_eq!(get_source(source, with.span), "with (a.b) { c; }");
+            assert_eq!(
+                with.recovered.as_ref().map(|text| get_text(source, text)),
+                Some("bogus")
+            );
+            assert!(matches!(&with.object, Expression::Member(_)));
+            assert!(matches!(&with.body, Statement::Block(_)));
+            // In a slot for one statement.
+            let Statement::If(if_statement) = &program.body[1] else {
+                panic!("expected an if statement");
+            };
+            let Statement::With(with) = &if_statement.consequent else {
+                panic!(
+                    "expected a with statement, got {:?}",
+                    if_statement.consequent
+                );
+            };
+            assert!(matches!(&with.body, Statement::GlimmerTemplate(_)));
+        }
+        // Inside a function body, which is a plain statement list.
+        let source = "function f() { with (a) b; }";
+        let program = convert(source, FileKind::Gjs);
+        let Statement::Declaration(Declaration::Function(function)) = &program.body[0] else {
+            panic!("expected a function, got {:?}", program.body[0]);
+        };
+        let FunctionBodySlot::Body(body) = &function.body else {
+            panic!("expected a body");
+        };
+        assert!(matches!(&body.body[0], Statement::With(_)));
+    }
+
+    #[test]
+    fn gives_broken_with_statements_the_stand_in() {
+        for source in [
+            "with (a { b; }",
+            "with a) { b; }",
+            "with () {}",
+            "with (a)",
+            "with (a, b",
+        ] {
+            let program = convert(source, FileKind::Gjs);
+            assert!(
+                matches!(program.body.first(), Some(Statement::Recovered(_))),
+                "{source}: {:?}",
+                program.body
+            );
+            assert!(
+                !program
+                    .body
+                    .iter()
+                    .any(|statement| matches!(statement, Statement::With(_))),
+                "{source}"
+            );
+        }
     }
 
     #[test]

@@ -248,5 +248,8 @@ pub struct DebuggerStatement {
 pub struct WithStatement {
     pub object: Expression,
     pub body: Statement,
+    /// `"bogus"` for a statement rebuilt from a bogus statement's children.
+    #[cfg_attr(any(), transfer(assign_if_some))]
+    pub recovered: Option<Text>,
     pub span: Span,
 }

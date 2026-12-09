@@ -2879,6 +2879,13 @@ pub(super) fn write_debugger_statement(writer: &mut Writer, node: &DebuggerState
 pub(super) fn write_with_statement(writer: &mut Writer, node: &WithStatement) {
     write_expression(writer, &node.object);
     write_statement(writer, &node.body);
+    match &node.recovered {
+        Some(value) => {
+            writer.write_u8(1);
+            writer.write_text(value);
+        }
+        None => writer.write_u8(0),
+    }
     writer.write_file_span(&node.span);
 }
 

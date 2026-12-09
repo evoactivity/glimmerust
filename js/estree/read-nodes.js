@@ -2148,9 +2148,12 @@ export function readDebuggerStatement() {
 export function readWithStatement() {
   const object = readExpression();
   const body = readStatement();
+  const recovered = readU8() === 0 ? null : readString();
   const start = readU32();
   const end = readU32();
-  return { type: "WithStatement", object, body, start, end };
+  const node = { type: "WithStatement", object, body, start, end };
+  if (recovered !== null) node.recovered = recovered;
+  return node;
 }
 
 export function readTsInterfaceDeclaration() {

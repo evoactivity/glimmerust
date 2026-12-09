@@ -187,6 +187,36 @@ describe("parseFile", function () {
     expect(file.comments).to.deep.equal([]);
   });
 
+  it("rebuilds a with statement that Biome makes bogus in strict mode", function () {
+    const source = "with (a) b;";
+    const file = parseFile(source, { filename: "a.gjs" });
+    expect(file.errors).to.have.length(1);
+    expect(file.errors[0].message).to.equal(
+      "`with` statements are not allowed in strict mode",
+    );
+    expect(file.program.body).to.deep.equal([
+      {
+        type: "WithStatement",
+        object: { type: "Identifier", name: "a", start: 6, end: 7 },
+        body: {
+          type: "ExpressionStatement",
+          expression: { type: "Identifier", name: "b", start: 9, end: 10 },
+          start: 9,
+          end: 11,
+        },
+        recovered: "bogus",
+        start: 0,
+        end: 11,
+      },
+    ]);
+    // Without its `)` it stays a stand-in.
+    const broken = parseFile("with (a b;", { filename: "a.gjs" });
+    expect(broken.program.body[0]).to.include({
+      type: "ExpressionStatement",
+      recovered: "bogus",
+    });
+  });
+
   it("reads the language from the file name's extension", function () {
     // `x!` is a non-null assertion in TypeScript and an error in JavaScript.
     const source = "x!;";
