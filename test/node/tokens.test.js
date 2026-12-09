@@ -190,6 +190,49 @@ describe("parseFile tokens", function () {
     }
   });
 
+  // @glimmer/syntax gives these text parts an empty range, or starts them
+  // inside the character reference or at the quote. glimmerust gives each
+  // the range of its source. Whitespace text has no token.
+  it("gives each text part of an attribute value the range of its source", function () {
+    const content =
+      '<p a="{{x}}-{{y}}" b="&amp;{{x}}" c="{{x}}&#x41;" d="{{x}}\n" e="\nz{{x}}"></p>';
+    for (const filename of ["a.gjs", "a.hbs"]) {
+      const source =
+        filename === "a.hbs"
+          ? content
+          : `const t = <template>${content}</template>;`;
+      const file = parseFile(source, { filename, tokens: true });
+      const element =
+        file.program.body[0].declarations?.[0].init.body[0] ??
+        file.program.body[0].body[0];
+      const parts = element.attributes.flatMap((attribute) =>
+        attribute.value.parts.filter((part) => part.type === "GlimmerTextNode"),
+      );
+      const slice = (node) => source.slice(node.start, node.end);
+      expect(parts.map(slice)).to.deep.equal([
+        "-",
+        "&amp;",
+        "&#x41;",
+        "\n",
+        "\nz",
+      ]);
+      expect(parts[3].loc.end).to.deep.equal({
+        line: parts[3].loc.start.line + 1,
+        column: 0,
+      });
+
+      const texts = file.program.tokens.filter(
+        (token) => token.type === "GlimmerTextNode",
+      );
+      expect(texts.map(slice)).to.deep.equal(["-", "&amp;", "&#x41;", "\nz"]);
+      for (const token of texts) {
+        const part = parts.find((node) => node.start === token.start);
+        expect(token.range).to.deep.equal(part.range);
+        expect(token.loc).to.deep.equal(part.loc);
+      }
+    }
+  });
+
   it("never throws on a broken file, and keeps the tokens in order", function () {
     for (const source of [
       "x = <template>{{#if}}<p",

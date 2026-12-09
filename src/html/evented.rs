@@ -32,6 +32,11 @@ pub struct EventedTokenizer {
     pub line: usize,
     /// The column of the next character in UTF-16 code units, counting from 0.
     pub column: usize,
+    /// The line and column where the current step started reading. A
+    /// delegate callback that receives text can find the start of that text
+    /// here, which [Self::line] and [Self::column] have already moved past.
+    pub step_line: usize,
+    pub step_column: usize,
     input: String,
     /// The byte offset of the next character in `input`.
     index: usize,
@@ -53,6 +58,8 @@ impl EventedTokenizer {
             state: State::BeforeData,
             line: 1,
             column: 0,
+            step_line: 1,
+            step_column: 0,
             input: String::new(),
             index: 0,
             overshoot: 0,
@@ -70,6 +77,8 @@ impl EventedTokenizer {
         self.overshoot = 0;
         self.line = 1;
         self.column = 0;
+        self.step_line = 1;
+        self.step_column = 0;
         delegate.reset();
     }
 
@@ -266,6 +275,8 @@ impl EventedTokenizer {
 
     fn step<D: TokenizerDelegate>(&mut self, delegate: &mut D) -> Result<(), D::Error> {
         use State as S;
+        self.step_line = self.line;
+        self.step_column = self.column;
         match self.state {
             S::BeforeData => self.before_data(delegate),
             S::Data => self.data(delegate),

@@ -478,6 +478,80 @@ mod locations {
         assert_eq!(located(template, concat.parts[0].loc()), "\"😀\" 1:8-1:10");
     }
 
+    /// The source of each part of the first attribute's concatenation.
+    fn concat_part_sources(template: &str, options: &PreprocessOptions) -> Vec<String> {
+        let ast = preprocess(template, options)
+            .unwrap_or_else(|error| panic!("{template:?} failed: {error}"));
+        let element = first_element(&ast);
+        let AttrValue::Concat(concat) = &element.attributes[0].value else {
+            panic!("{template:?} has no concatenation")
+        };
+        let source = Source::new(template, None);
+        concat
+            .parts
+            .iter()
+            .map(|part| part.loc().as_string(&source).to_owned())
+            .collect()
+    }
+
+    // Upstream gives a text part that one piece of text makes, such as one
+    // character, an empty range. It also starts a part that begins with a
+    // character reference one character before the reference ends, and a
+    // part that begins a quoted value with a line break at the quote.
+    #[test]
+    fn each_text_part_covers_its_source() {
+        let cases: &[(&str, &[&str])] = &[
+            ("<p a=\"{{a}}-\"></p>", &["{{a}}", "-"]),
+            ("<p a=\"{{a}}-{{b}}\"></p>", &["{{a}}", "-", "{{b}}"]),
+            ("<p a=\"-{{a}}\"></p>", &["-", "{{a}}"]),
+            ("<p a='{{a}}-'></p>", &["{{a}}", "-"]),
+            ("<p a=\"{{a}}-x\"></p>", &["{{a}}", "-x"]),
+            ("<p a=\"{{a}}\n\"></p>", &["{{a}}", "\n"]),
+            ("<p a=\"{{a}}\r\n\"></p>", &["{{a}}", "\r\n"]),
+            ("<p a=\"\nx{{a}}\"></p>", &["\nx", "{{a}}"]),
+            ("<p a=\"{{a}}😀\"></p>", &["{{a}}", "😀"]),
+            ("<p a=\"{{a}}&amp;\"></p>", &["{{a}}", "&amp;"]),
+            ("<p a=\"{{a}}&amp;x\"></p>", &["{{a}}", "&amp;x"]),
+            ("<p a=\"{{a}}&#x41;\"></p>", &["{{a}}", "&#x41;"]),
+            ("<p a=\"{{a}}&\"></p>", &["{{a}}", "&"]),
+            ("<p a=\"{{a~}}  -\"></p>", &["{{a~}}", "-"]),
+        ];
+        for mode in [Mode::Precompile, Mode::Codemod] {
+            for recover in [false, true] {
+                let options = PreprocessOptions {
+                    mode,
+                    recover,
+                    ..Default::default()
+                };
+                for (template, expected) in cases {
+                    // Codemod mode keeps whitespace control's spaces.
+                    let expected: Vec<&str> = if mode == Mode::Codemod && template.contains('~') {
+                        vec!["{{a~}}", "  -"]
+                    } else {
+                        expected.to_vec()
+                    };
+                    assert_eq!(
+                        concat_part_sources(template, &options),
+                        expected,
+                        "{template:?} {mode:?} recover {recover}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_awkward_unquoted_value_keeps_its_text_part() {
+        let options = PreprocessOptions {
+            recover: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            concat_part_sources("<p a={{a}}-></p>", &options),
+            ["{{a}}", "-"]
+        );
+    }
+
     #[test]
     fn block_programs_and_params() {
         let template = "{{#each xs as |x i|}}{{x}}{{else}}y{{/each}}";

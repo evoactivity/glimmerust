@@ -189,37 +189,27 @@ impl TokenizerDelegate for Builder<'_> {
         text: &str,
     ) -> Result {
         let offset = self.offset(tokenizer);
-        let back = self.back_one_character(offset);
         let source = self.source;
         let attribute = self.current_attr();
         if let Some(current) = &mut attribute.current_part {
             current.chars.push_str(text);
             current.loc = current.loc.with_end(offset, source);
         } else {
-            // The tokenizer has already moved past the character.
+            // A part starts where the tokenizer began reading its first
+            // text, which may be a character reference such as `&amp;`.
+            // Upstream starts it one character before the tokenizer and
+            // leaves it empty until a second piece of text extends it.
+            let start = source.offset_for(tokenizer.step_line, tokenizer.step_column);
+            // Upstream's start is a line and column before a line break, and
+            // a byte offset otherwise. `move_by(0)` gives the byte offset.
             let start = if text == "\n" {
-                match attribute.parts.last() {
-                    Some(last) => last.loc().end(),
-                    None => attribute.value_span.start(),
-                }
+                start
             } else {
-                back
-            };
-            // Upstream reads an astral character as two halves, and the
-            // second half moves the end of the part past the character.
-            let astral_from_source = text.chars().count() == 1
-                && text.chars().all(|c| c.len_utf16() == 2)
-                && offset
-                    .offset(source)
-                    .is_some_and(|end| source.text()[..end].ends_with(text));
-            let loc = if astral_from_source {
-                start.until(&offset, source)
-            } else {
-                start.collapsed(source)
+                start.move_by(0, source)
             };
             attribute.current_part = Some(TextNode {
                 chars: text.to_owned(),
-                loc,
+                loc: start.until(&offset, source),
             });
         }
         Ok(())
