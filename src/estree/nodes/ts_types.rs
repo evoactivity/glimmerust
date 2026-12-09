@@ -4,7 +4,7 @@
 use super::{
     BigIntLiteral, BooleanLiteral, Expression, Identifier, NumericLiteral, Pattern,
     RecoveredIdentifier, RecoveredTsSignature, RecoveredTsType, StringLiteral, TemplateElement,
-    TemplateLiteral, Unconverted,
+    TemplateLiteral, ThisExpression, Unconverted,
 };
 use crate::estree::values::{Span, Text};
 
@@ -197,7 +197,7 @@ pub struct TsTypeReference {
 pub enum TsTypeName {
     Identifier(Box<Identifier>),
     Qualified(Box<TsQualifiedName>),
-    This(Box<TsThisExpression>),
+    This(Box<ThisExpression>),
     Recovered(Box<RecoveredIdentifier>),
 }
 
@@ -207,13 +207,6 @@ pub struct TsQualifiedName {
     pub left: TsTypeName,
     /// An identifier, or its stand-in when it is missing.
     pub right: Pattern,
-    pub span: Span,
-}
-
-/// The `this` of `typeof this.a`.
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(any(), transfer(type_name = "ThisExpression"))]
-pub struct TsThisExpression {
     pub span: Span,
 }
 

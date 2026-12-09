@@ -29,7 +29,8 @@ pub enum Expression {
     Call(Box<CallExpression>),
     New(Box<NewExpression>),
     Chain(Box<ChainExpression>),
-    ChainNonNull(Box<ChainNonNullExpression>),
+    /// A `!` inside an optional chain, as in `a?.b!.c`.
+    ChainNonNull(Box<TsNonNullExpression>),
     Parenthesized(Box<ParenthesizedExpression>),
     This(Box<ThisExpression>),
     Super(Box<Super>),
@@ -115,15 +116,6 @@ pub struct NewExpression {
 /// call or `!`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChainExpression {
-    pub expression: Expression,
-    pub span: Span,
-}
-
-/// A `!` inside an optional chain, as in `a?.b!.c`. Outside a chain, the
-/// TS types family converts `!`.
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(any(), transfer(type_name = "TSNonNullExpression"))]
-pub struct ChainNonNullExpression {
     pub expression: Expression,
     pub span: Span,
 }

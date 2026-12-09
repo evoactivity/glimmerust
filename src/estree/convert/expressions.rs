@@ -303,7 +303,7 @@ impl Converter<'_> {
     ) -> (Expression, bool) {
         let (expression, is_chain_optional) =
             self.convert_chain_object(non_null.expression(), non_null.syntax(), 0);
-        let converted = Expression::ChainNonNull(Box::new(ChainNonNullExpression {
+        let converted = Expression::ChainNonNull(Box::new(TsNonNullExpression {
             expression,
             span: self.span(non_null.syntax()),
         }));

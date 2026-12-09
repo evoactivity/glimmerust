@@ -5,7 +5,7 @@
 //! here differ only in their `type` and in which properties can be `None`.
 
 use super::{
-    Expression, Identifier, Pattern, RecoveredBlock, Statement, TsTypeAnnotation,
+    BlockStatement, Expression, Identifier, Pattern, RecoveredBlock, TsTypeAnnotation,
     TsTypeParameterDeclaration,
 };
 use crate::estree::values::Span;
@@ -65,7 +65,7 @@ pub struct TsDeclareFunction {
     #[cfg_attr(any(), transfer(ts))]
     pub return_type: Option<Box<TsTypeAnnotation>>,
     /// Always `None`.
-    pub body: Option<FunctionBody>,
+    pub body: Option<BlockStatement>,
     /// Always false.
     pub expression: bool,
     pub span: Span,
@@ -87,7 +87,7 @@ pub struct TsEmptyBodyFunctionExpression {
     #[cfg_attr(any(), transfer(ts))]
     pub return_type: Option<Box<TsTypeAnnotation>>,
     /// Always `None`.
-    pub body: Option<FunctionBody>,
+    pub body: Option<BlockStatement>,
     /// Always false.
     pub expression: bool,
     pub span: Span,
@@ -115,7 +115,7 @@ pub struct ArrowFunctionExpression {
 /// expression's stand-in.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ArrowFunctionBody {
-    Block(Box<FunctionBody>),
+    Block(Box<BlockStatement>),
     Expression(Expression),
 }
 
@@ -123,14 +123,6 @@ pub enum ArrowFunctionBody {
 /// parse.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FunctionBodySlot {
-    Body(Box<FunctionBody>),
+    Body(Box<BlockStatement>),
     Recovered(Box<RecoveredBlock>),
-}
-
-/// A function's `{ ... }`, with its directives first.
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(any(), transfer(type_name = "BlockStatement"))]
-pub struct FunctionBody {
-    pub body: Vec<Statement>,
-    pub span: Span,
 }

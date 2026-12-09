@@ -233,7 +233,7 @@ impl Converter<'_> {
             AnyTsName::JsReferenceIdentifier(identifier) => {
                 self.convert_required(identifier.value_token(), identifier.syntax(), 0, |token| {
                     if is_query && token.text_trimmed() == "this" {
-                        TsTypeName::This(Box::new(TsThisExpression {
+                        TsTypeName::This(Box::new(ThisExpression {
                             span: self.token_span(token),
                         }))
                     } else {

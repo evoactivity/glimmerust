@@ -410,10 +410,10 @@ impl Converter<'_> {
         })
     }
 
-    fn convert_function_body(&self, body: &JsFunctionBody) -> FunctionBody {
+    fn convert_function_body(&self, body: &JsFunctionBody) -> BlockStatement {
         let mut statements = self.convert_directives(body.directives());
         statements.extend(self.convert_statements(&body.statements()));
-        FunctionBody {
+        BlockStatement {
             body: statements,
             span: self.span(body.syntax()),
         }
@@ -711,7 +711,7 @@ mod tests {
         }
     }
 
-    fn get_body(body: &FunctionBodySlot) -> &FunctionBody {
+    fn get_body(body: &FunctionBodySlot) -> &BlockStatement {
         match body {
             FunctionBodySlot::Body(body) => body,
             other => panic!("expected a body, got {other:?}"),

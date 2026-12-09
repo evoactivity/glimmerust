@@ -1,8 +1,8 @@
 //! Identifiers, binding patterns and assignment targets.
 
 use super::{
-    Decorator, Expression, RecoveredIdentifier, TsParameterProperty, TsType, TsTypeAnnotation,
-    Unconverted,
+    Decorator, Expression, MemberExpression, PrivateName, RecoveredIdentifier, TsParameterProperty,
+    TsType, TsTypeAnnotation, Unconverted,
 };
 use crate::estree::values::{Span, Text};
 
@@ -145,7 +145,7 @@ pub enum AssignmentTarget {
     // Patterns family: add variants here.
     Identifier(Box<Identifier>),
     StaticMember(Box<StaticMemberAssignment>),
-    ComputedMember(Box<ComputedMemberAssignment>),
+    ComputedMember(Box<MemberExpression>),
     Object(Box<ObjectAssignmentPattern>),
     Array(Box<ArrayAssignmentPattern>),
     Rest(Box<AssignmentRestElement>),
@@ -173,28 +173,9 @@ pub struct StaticMemberAssignment {
 #[derive(Clone, Debug, PartialEq)]
 pub enum AssignmentMemberName {
     Identifier(Box<Identifier>),
-    Private(Box<AssignmentPrivateName>),
+    Private(Box<PrivateName>),
     Recovered(Box<RecoveredIdentifier>),
     Unconverted(Box<Unconverted>),
-}
-
-/// `#b` in `a.#b = 1`. Its name has no `#`.
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(any(), transfer(type_name = "PrivateIdentifier"))]
-pub struct AssignmentPrivateName {
-    pub name: Text,
-    pub span: Span,
-}
-
-/// `a[b]` as an assignment target.
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(any(), transfer(type_name = "MemberExpression"))]
-pub struct ComputedMemberAssignment {
-    pub object: Expression,
-    pub property: Expression,
-    pub optional: bool,
-    pub computed: bool,
-    pub span: Span,
 }
 
 /// `{ a, b: c, ...d }` as an assignment target.

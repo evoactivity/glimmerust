@@ -135,7 +135,7 @@ pub(super) fn write_class_element(writer: &mut Writer, node: &ClassElement) {
         }
         ClassElement::IndexSignature(value) => {
             writer.write_u8(8);
-            write_ts_class_index_signature(writer, value);
+            write_ts_index_signature(writer, value);
         }
         ClassElement::Recovered(value) => {
             writer.write_u8(9);
@@ -404,24 +404,6 @@ pub(super) fn write_static_block(writer: &mut Writer, node: &StaticBlock) {
     writer.write_file_span(&node.span);
 }
 
-pub(super) fn write_ts_class_index_signature(writer: &mut Writer, node: &TsClassIndexSignature) {
-    writer.write_length(node.parameters.len());
-    for item in &node.parameters {
-        write_pattern(writer, item);
-    }
-    write_ts_type_annotation(writer, &node.type_annotation);
-    writer.write_bool(node.readonly);
-    writer.write_bool(node.r#static);
-    match &node.accessibility {
-        Some(value) => {
-            writer.write_u8(1);
-            writer.write_text(value);
-        }
-        None => writer.write_u8(0),
-    }
-    writer.write_file_span(&node.span);
-}
-
 pub(super) fn write_ts_parameter_property(writer: &mut Writer, node: &TsParameterProperty) {
     match &node.accessibility {
         Some(value) => {
@@ -552,7 +534,7 @@ pub(super) fn write_expression(writer: &mut Writer, node: &Expression) {
         }
         Expression::ChainNonNull(value) => {
             writer.write_u8(12);
-            write_chain_non_null_expression(writer, value);
+            write_ts_non_null_expression(writer, value);
         }
         Expression::Parenthesized(value) => {
             writer.write_u8(13);
@@ -748,11 +730,6 @@ pub(super) fn write_new_expression(writer: &mut Writer, node: &NewExpression) {
 }
 
 pub(super) fn write_chain_expression(writer: &mut Writer, node: &ChainExpression) {
-    write_expression(writer, &node.expression);
-    writer.write_file_span(&node.span);
-}
-
-pub(super) fn write_chain_non_null_expression(writer: &mut Writer, node: &ChainNonNullExpression) {
     write_expression(writer, &node.expression);
     writer.write_file_span(&node.span);
 }
@@ -1005,7 +982,7 @@ pub(super) fn write_ts_declare_function(writer: &mut Writer, node: &TsDeclareFun
     match &node.body {
         Some(value) => {
             writer.write_u8(1);
-            write_function_body(writer, value);
+            write_block_statement(writer, value);
         }
         None => writer.write_u8(0),
     }
@@ -1048,7 +1025,7 @@ pub(super) fn write_ts_empty_body_function_expression(
     match &node.body {
         Some(value) => {
             writer.write_u8(1);
-            write_function_body(writer, value);
+            write_block_statement(writer, value);
         }
         None => writer.write_u8(0),
     }
@@ -1093,7 +1070,7 @@ pub(super) fn write_arrow_function_body(writer: &mut Writer, node: &ArrowFunctio
     match node {
         ArrowFunctionBody::Block(value) => {
             writer.write_u8(0);
-            write_function_body(writer, value);
+            write_block_statement(writer, value);
         }
         ArrowFunctionBody::Expression(value) => {
             writer.write_u8(1);
@@ -1106,21 +1083,13 @@ pub(super) fn write_function_body_slot(writer: &mut Writer, node: &FunctionBodyS
     match node {
         FunctionBodySlot::Body(value) => {
             writer.write_u8(0);
-            write_function_body(writer, value);
+            write_block_statement(writer, value);
         }
         FunctionBodySlot::Recovered(value) => {
             writer.write_u8(1);
             write_recovered_block(writer, value);
         }
     }
-}
-
-pub(super) fn write_function_body(writer: &mut Writer, node: &FunctionBody) {
-    writer.write_length(node.body.len());
-    for item in &node.body {
-        write_statement(writer, item);
-    }
-    writer.write_file_span(&node.span);
 }
 
 pub(super) fn write_glimmer_template(writer: &mut Writer, node: &GlimmerTemplate) {
@@ -2102,7 +2071,7 @@ pub(super) fn write_assignment_target(writer: &mut Writer, node: &AssignmentTarg
         }
         AssignmentTarget::ComputedMember(value) => {
             writer.write_u8(2);
-            write_computed_member_assignment(writer, value);
+            write_member_expression(writer, value);
         }
         AssignmentTarget::Object(value) => {
             writer.write_u8(3);
@@ -2163,7 +2132,7 @@ pub(super) fn write_assignment_member_name(writer: &mut Writer, node: &Assignmen
         }
         AssignmentMemberName::Private(value) => {
             writer.write_u8(1);
-            write_assignment_private_name(writer, value);
+            write_private_name(writer, value);
         }
         AssignmentMemberName::Recovered(value) => {
             writer.write_u8(2);
@@ -2174,22 +2143,6 @@ pub(super) fn write_assignment_member_name(writer: &mut Writer, node: &Assignmen
             write_unconverted(writer, value);
         }
     }
-}
-
-pub(super) fn write_assignment_private_name(writer: &mut Writer, node: &AssignmentPrivateName) {
-    writer.write_text(&node.name);
-    writer.write_file_span(&node.span);
-}
-
-pub(super) fn write_computed_member_assignment(
-    writer: &mut Writer,
-    node: &ComputedMemberAssignment,
-) {
-    write_expression(writer, &node.object);
-    write_expression(writer, &node.property);
-    writer.write_bool(node.optional);
-    writer.write_bool(node.computed);
-    writer.write_file_span(&node.span);
 }
 
 pub(super) fn write_object_assignment_pattern(writer: &mut Writer, node: &ObjectAssignmentPattern) {
@@ -3379,7 +3332,7 @@ pub(super) fn write_ts_type_name(writer: &mut Writer, node: &TsTypeName) {
         }
         TsTypeName::This(value) => {
             writer.write_u8(2);
-            write_ts_this_expression(writer, value);
+            write_this_expression(writer, value);
         }
         TsTypeName::Recovered(value) => {
             writer.write_u8(3);
@@ -3391,10 +3344,6 @@ pub(super) fn write_ts_type_name(writer: &mut Writer, node: &TsTypeName) {
 pub(super) fn write_ts_qualified_name(writer: &mut Writer, node: &TsQualifiedName) {
     write_ts_type_name(writer, &node.left);
     write_pattern(writer, &node.right);
-    writer.write_file_span(&node.span);
-}
-
-pub(super) fn write_ts_this_expression(writer: &mut Writer, node: &TsThisExpression) {
     writer.write_file_span(&node.span);
 }
 

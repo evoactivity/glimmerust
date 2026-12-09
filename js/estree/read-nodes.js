@@ -77,7 +77,7 @@ export function readClassElement() {
     case 7:
       return readStaticBlock();
     case 8:
-      return readTsClassIndexSignature();
+      return readTsIndexSignature();
     case 9:
       return readRecoveredClassElement();
     case 10:
@@ -233,17 +233,6 @@ export function readStaticBlock() {
   return { type: "StaticBlock", body, start, end };
 }
 
-export function readTsClassIndexSignature() {
-  const parameters = readList(readPattern);
-  const typeAnnotation = readTsTypeAnnotation();
-  const readonly = readBool();
-  const static_ = readBool();
-  const accessibility = readU8() === 0 ? null : readString();
-  const start = readU32();
-  const end = readU32();
-  return { type: "TSIndexSignature", parameters, typeAnnotation, readonly, static: static_, accessibility, start, end };
-}
-
 export function readTsParameterProperty() {
   const accessibility = readU8() === 0 ? null : readString();
   const decorators = readList(readDecorator);
@@ -337,7 +326,7 @@ export function readExpression() {
     case 11:
       return readChainExpression();
     case 12:
-      return readChainNonNullExpression();
+      return readTsNonNullExpression();
     case 13:
       return readParenthesizedExpression();
     case 14:
@@ -460,13 +449,6 @@ export function readChainExpression() {
   const start = readU32();
   const end = readU32();
   return { type: "ChainExpression", expression, start, end };
-}
-
-export function readChainNonNullExpression() {
-  const expression = readExpression();
-  const start = readU32();
-  const end = readU32();
-  return { type: "TSNonNullExpression", expression, start, end };
 }
 
 export function readParenthesizedExpression() {
@@ -666,7 +648,7 @@ export function readTsDeclareFunction() {
   const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
   const params = readList(readPattern);
   const returnType = readU8() === 0 ? null : readTsTypeAnnotation();
-  const body = readU8() === 0 ? null : readFunctionBody();
+  const body = readU8() === 0 ? null : readBlockStatement();
   const expression = readBool();
   const start = readU32();
   const end = readU32();
@@ -683,7 +665,7 @@ export function readTsEmptyBodyFunctionExpression() {
   const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
   const params = readList(readPattern);
   const returnType = readU8() === 0 ? null : readTsTypeAnnotation();
-  const body = readU8() === 0 ? null : readFunctionBody();
+  const body = readU8() === 0 ? null : readBlockStatement();
   const expression = readBool();
   const start = readU32();
   const end = readU32();
@@ -711,7 +693,7 @@ export function readArrowFunctionExpression() {
 export function readArrowFunctionBody() {
   switch (readU8()) {
     case 0:
-      return readFunctionBody();
+      return readBlockStatement();
     case 1:
       return readExpression();
     default:
@@ -722,19 +704,12 @@ export function readArrowFunctionBody() {
 export function readFunctionBodySlot() {
   switch (readU8()) {
     case 0:
-      return readFunctionBody();
+      return readBlockStatement();
     case 1:
       return readRecoveredBlock();
     default:
       throw new Error("Unknown FunctionBodySlot in the transfer buffer");
   }
-}
-
-export function readFunctionBody() {
-  const body = readList(readStatement);
-  const start = readU32();
-  const end = readU32();
-  return { type: "BlockStatement", body, start, end };
 }
 
 export function readGlimmerTemplate() {
@@ -1578,7 +1553,7 @@ export function readAssignmentTarget() {
     case 1:
       return readStaticMemberAssignment();
     case 2:
-      return readComputedMemberAssignment();
+      return readMemberExpression();
     case 3:
       return readObjectAssignmentPattern();
     case 4:
@@ -1619,7 +1594,7 @@ export function readAssignmentMemberName() {
     case 0:
       return readIdentifier();
     case 1:
-      return readAssignmentPrivateName();
+      return readPrivateName();
     case 2:
       return readRecoveredIdentifier();
     case 3:
@@ -1627,23 +1602,6 @@ export function readAssignmentMemberName() {
     default:
       throw new Error("Unknown AssignmentMemberName in the transfer buffer");
   }
-}
-
-export function readAssignmentPrivateName() {
-  const name = readString();
-  const start = readU32();
-  const end = readU32();
-  return { type: "PrivateIdentifier", name, start, end };
-}
-
-export function readComputedMemberAssignment() {
-  const object = readExpression();
-  const property = readExpression();
-  const optional = readBool();
-  const computed = readBool();
-  const start = readU32();
-  const end = readU32();
-  return { type: "MemberExpression", object, property, optional, computed, start, end };
 }
 
 export function readObjectAssignmentPattern() {
@@ -2537,7 +2495,7 @@ export function readTsTypeName() {
     case 1:
       return readTsQualifiedName();
     case 2:
-      return readTsThisExpression();
+      return readThisExpression();
     case 3:
       return readRecoveredIdentifier();
     default:
@@ -2551,12 +2509,6 @@ export function readTsQualifiedName() {
   const start = readU32();
   const end = readU32();
   return { type: "TSQualifiedName", left, right, start, end };
-}
-
-export function readTsThisExpression() {
-  const start = readU32();
-  const end = readU32();
-  return { type: "ThisExpression", start, end };
 }
 
 export function readTsLiteralType() {

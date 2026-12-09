@@ -257,7 +257,7 @@ impl Converter<'_> {
                 }))
             }
             AnyJsAssignment::JsComputedMemberAssignment(member) => {
-                AssignmentTarget::ComputedMember(Box::new(ComputedMemberAssignment {
+                AssignmentTarget::ComputedMember(Box::new(MemberExpression {
                     object: self.convert_required_expression(member.object(), member.syntax(), 0),
                     property: self.convert_required_expression(member.member(), member.syntax(), 2),
                     optional: false,
@@ -350,7 +350,7 @@ impl Converter<'_> {
             }
             AnyJsName::JsPrivateName(name) => {
                 self.convert_required(name.value_token(), name.syntax(), 1, |token| {
-                    AssignmentMemberName::Private(Box::new(AssignmentPrivateName {
+                    AssignmentMemberName::Private(Box::new(PrivateName {
                         name: self.make_identifier(token).name,
                         span: self.span(name.syntax()),
                     }))

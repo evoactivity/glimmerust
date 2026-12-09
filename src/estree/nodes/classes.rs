@@ -2,7 +2,8 @@
 
 use super::{
     Expression, GlimmerTemplate, Identifier, Pattern, RecoveredClassElement, Statement,
-    TsTypeAnnotation, TsTypeParameterDeclaration, TsTypeParameterInstantiation, Unconverted,
+    TsIndexSignature, TsTypeAnnotation, TsTypeParameterDeclaration, TsTypeParameterInstantiation,
+    Unconverted,
 };
 use crate::estree::values::{Span, Text};
 
@@ -66,7 +67,7 @@ pub enum ClassElement {
     Accessor(Box<AccessorProperty>),
     AbstractAccessor(Box<TsAbstractAccessorProperty>),
     StaticBlock(Box<StaticBlock>),
-    IndexSignature(Box<TsClassIndexSignature>),
+    IndexSignature(Box<TsIndexSignature>),
     Recovered(Box<RecoveredClassElement>),
     Unconverted(Box<Unconverted>),
 }
@@ -237,20 +238,6 @@ pub struct TsAbstractAccessorProperty {
 #[derive(Clone, Debug, PartialEq)]
 pub struct StaticBlock {
     pub body: Vec<Statement>,
-    pub span: Span,
-}
-
-/// An index signature in a class body, such as `[key: string]: T`. Each
-/// parameter's span covers its type annotation.
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(any(), transfer(type_name = "TSIndexSignature"))]
-pub struct TsClassIndexSignature {
-    pub parameters: Vec<Pattern>,
-    pub type_annotation: TsTypeAnnotation,
-    pub readonly: bool,
-    pub r#static: bool,
-    /// Always `None`, as TypeScript allows no accessibility here.
-    pub accessibility: Option<Text>,
     pub span: Span,
 }
 

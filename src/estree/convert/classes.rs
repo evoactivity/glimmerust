@@ -744,7 +744,7 @@ impl Converter<'_> {
                 })
             })
         });
-        ClassElement::IndexSignature(Box::new(TsClassIndexSignature {
+        ClassElement::IndexSignature(Box::new(TsIndexSignature {
             parameters: vec![parameter],
             type_annotation: self.convert_required_type_annotation(
                 signature.type_annotation(),
