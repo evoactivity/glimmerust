@@ -275,6 +275,126 @@ describe("parseFile", function () {
     }
   });
 
+  describe("template error messages", function () {
+    /** The line and column numbers that a message quotes. */
+    function getQuotedPosition(message) {
+      const syntax = message.match(/@ line (\d+) : column (\d+)\)$/);
+      if (syntax) return { line: Number(syntax[1]), column: Number(syntax[2]) };
+      const exception = message.match(/ - (\d+):(\d+)$/);
+      if (exception)
+        return { line: Number(exception[1]), column: Number(exception[2]) };
+      const handlebars = message.match(
+        /^(?:Parse|Lexical) error on line (\d+)/,
+      );
+      if (handlebars) return { line: Number(handlebars[1]) };
+      throw new Error(`no position in ${JSON.stringify(message)}`);
+    }
+
+    /** The character under the `^` of a Handlebars message's excerpt. */
+    function getCharacterAtCaret(message) {
+      const lines = message.split("\n");
+      const caretIndex = lines.findIndex((line) => /^-*\^$/.test(line));
+      return lines[caretIndex - 1][lines[caretIndex].length - 1];
+    }
+
+    const cases = [
+      // Each kind, in a template that starts part-way through the first
+      // line, after non-ASCII text.
+      [
+        'const é = "😀"; const t = <template>{{foo bar=}}</template>;',
+        "Parse error on line 1:",
+      ],
+      [
+        'const é = "😀"; const t = <template>{{foo.[bar}}</template>;',
+        "Lexical error on line 1.",
+      ],
+      [
+        'const é = "😀"; const t = <template>{{#if a}}y{{/each}}</template>;',
+        "if doesn't match each - 1:39",
+      ],
+      [
+        'const é = "😀"; const t = <template><div></template>;',
+        "@ line 1 : column 36)",
+      ],
+      // On a later line, after CRLF line breaks.
+      [
+        'const é = "😀";\r\nconst t = <template>x\r\n  {{foo bar=}}</template>;',
+        "Parse error on line 3:",
+      ],
+      [
+        'const é = "😀";\r\nconst t = <template>x\r\n  {{foo.[bar}}</template>;',
+        "Lexical error on line 3.",
+      ],
+      [
+        'const é = "😀";\r\nconst t = <template>x\r\n {{#if a}}y{{/each}}</template>;',
+        "if doesn't match each - 3:4",
+      ],
+      [
+        'const é = "😀";\r\nconst t = <template>x\r\n  </span></template>;',
+        "@ line 3 : column 2)",
+      ],
+      // A block that recovery reports as not closed.
+      [
+        "const t = <template>\n{{#if a}}{{#each b}}</template>;",
+        "if is not closed - 2:3",
+      ],
+      // After a U+2028 in the JavaScript, which ends a line in every loc.
+      [
+        'const s = "a\u2028b";\nconst t = <template>x\n  </span></template>;',
+        "@ line 4 : column 2)",
+      ],
+    ];
+
+    it("quote the line and column in the file, as loc gives them", function () {
+      for (const [source, expected] of cases) {
+        const { templateErrors } = parseFile(source, { filename: "a.gjs" });
+        expect(templateErrors, source).not.to.deep.equal([]);
+        const messages = templateErrors.map((error) => error.message);
+        expect(
+          messages.some((message) => message.includes(expected)),
+          `${source}: ${messages}`,
+        ).to.equal(true);
+        for (const error of templateErrors) {
+          const quoted = getQuotedPosition(error.message);
+          expect(quoted.line, error.message).to.equal(error.loc.start.line);
+          if ("column" in quoted)
+            expect(quoted.column, error.message).to.equal(
+              error.loc.start.column,
+            );
+        }
+      }
+    });
+
+    it("keep the excerpt's caret under the character it points at", function () {
+      for (const [source] of cases) {
+        for (const error of parseFile(source, { filename: "a.gjs" })
+          .templateErrors) {
+          if (!/^(Parse|Lexical) error/.test(error.message)) continue;
+          // At the end of the template, the caret is after the excerpt.
+          const expected = error.message.endsWith("got 'EOF'")
+            ? undefined
+            : source[error.start];
+          expect(getCharacterAtCaret(error.message), error.message).to.equal(
+            expected,
+          );
+        }
+      }
+    });
+
+    it("count lines in hbs files as loc does", function () {
+      const source =
+        "<p>\u2028</p>\r\n{{foo.[bar}}\n<div {{#if a}}{{/if}}></div>";
+      const { templateErrors } = parseFile(source, { filename: "a.hbs" });
+      expect(
+        templateErrors.map((error) => getQuotedPosition(error.message)),
+      ).to.deep.equal([{ line: 3 }, { line: 4, column: 5 }]);
+      expect(templateErrors.map((error) => error.loc.start)).to.deep.equal([
+        { line: 3, column: 6 },
+        { line: 4, column: 5 },
+      ]);
+    });
+  });
+
   it("reads regular expressions and BigInts as values", function () {
     const body = parseFile("/a+/g; 0x10n;", { filename: "a.gjs" }).program.body;
     expect(body[0].expression.value).to.be.instanceOf(RegExp);

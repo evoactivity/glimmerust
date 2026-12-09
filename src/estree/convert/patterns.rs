@@ -671,6 +671,7 @@ mod tests {
             file: &file,
             source,
             is_ts: kind == FileKind::Gts,
+            file_lines: std::cell::OnceCell::new(),
         };
         let Some(pattern) = file
             .root

@@ -608,6 +608,23 @@ mod details {
     }
 
     #[test]
+    fn a_syntax_error_message_can_quote_another_position() {
+        let template = "x\n  <div>";
+        let options = PreprocessOptions::default();
+        let Err(ParseError::Syntax(error)) = preprocess(template, &options) else {
+            panic!("{template:?} did not give a syntax error")
+        };
+        assert!(error.message.ends_with("@ line 2 : column 2)"));
+        let source = Source::new(template, None);
+        assert_eq!(
+            error.message_at(&source, 7, 30),
+            error
+                .message
+                .replace("@ line 2 : column 2)", "@ line 7 : column 30)")
+        );
+    }
+
+    #[test]
     fn block_params_in_an_end_tag_fail() {
         // Upstream fails here with a TypeError, as an end tag has no params.
         assert_eq!(

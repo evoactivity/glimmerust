@@ -24,12 +24,15 @@ mod tokens;
 mod ts_declarations;
 mod ts_types;
 
+use std::cell::OnceCell;
+
 use biome_js_syntax::{AnyJsExpression, AnyJsRoot, JsSyntaxNode, JsSyntaxToken};
 use biome_rowan::{AstNode, AstNodeList, SyntaxResult, TextRange};
 
 use super::nodes::*;
 use super::values::{Span, Text};
 use crate::gjs::{FileKind, ParsedFile};
+use crate::source::LineIndex;
 
 use recovery::RecoverSlot;
 
@@ -48,6 +51,7 @@ pub fn convert_file(file: &ParsedFile, source: &str) -> ConvertedFile {
         file,
         source,
         is_ts: file.kind == FileKind::Gts,
+        file_lines: OnceCell::new(),
     };
     ConvertedFile {
         program: converter.convert_root(&file.root),
@@ -61,6 +65,7 @@ pub fn convert_tokens(file: &ParsedFile, source: &str) -> FileTokens {
         file,
         source,
         is_ts: file.kind == FileKind::Gts,
+        file_lines: OnceCell::new(),
     };
     converter.convert_tokens(&file.root)
 }
@@ -70,6 +75,9 @@ pub(super) struct Converter<'a> {
     source: &'a str,
     /// Whether TypeScript properties get values. They are written either way.
     is_ts: bool,
+    /// The lines of the whole file, by the rule every `loc` uses. They are
+    /// found at the first template error, whose message quotes a position.
+    file_lines: OnceCell<LineIndex>,
 }
 
 impl Converter<'_> {

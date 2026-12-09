@@ -72,6 +72,11 @@ export interface Node {
 /** An error that a template parser recovered from, with its place in the whole file when it has one. */
 export interface TemplateError {
   name: string;
+  /**
+   * The message as `@glimmer/syntax` or `@handlebars/parser` gives it, with
+   * each line and column it quotes counted in the whole file, as `loc`
+   * counts them. The excerpt of a Handlebars error shows the template.
+   */
   message: string;
   code?: string;
   range?: [number, number];

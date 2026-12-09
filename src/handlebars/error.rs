@@ -12,6 +12,9 @@ pub struct Error {
     /// Where the error is. It is `None` only for an inverse on a decorator
     /// block, which `@handlebars/parser` reports without a location.
     pub span: Option<Span>,
+    /// The offset whose line the message quotes, and for an exception also
+    /// its column. It is `None` when the message quotes no position.
+    pub quoted_offset: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +40,7 @@ impl Error {
             kind: ErrorKind::Lexical,
             message,
             span: Some(span),
+            quoted_offset: Some(span.start),
         }
     }
 
@@ -53,7 +57,30 @@ impl Error {
             kind,
             message: format!("{message} - {line}:{column}"),
             span: Some(span),
+            quoted_offset: Some(span.start),
         }
+    }
+
+    /// The message with `line` and `column` in place of the position it
+    /// quotes, for a template that starts part-way through a larger file.
+    /// Lexical and parse errors quote only a line, after "on line ".
+    /// Exceptions end with " - line:column".
+    pub fn message_at(&self, line: usize, column: usize) -> String {
+        let replace_line = |prefix: &str, end: char| {
+            let rest = self.message.strip_prefix(prefix)?;
+            let number_end = rest.find(end)?;
+            Some(format!("{prefix}{line}{}", &rest[number_end..]))
+        };
+        let rewritten = match self.kind {
+            ErrorKind::Lexical => replace_line("Lexical error on line ", '.'),
+            ErrorKind::Parse => replace_line("Parse error on line ", ':'),
+            ErrorKind::MismatchedClose | ErrorKind::InvalidPath | ErrorKind::Unclosed => self
+                .message
+                .rsplit_once(" - ")
+                .map(|(text, _)| format!("{text} - {line}:{column}")),
+            ErrorKind::InverseOnDecorator => None,
+        };
+        rewritten.unwrap_or_else(|| self.message.clone())
     }
 }
 

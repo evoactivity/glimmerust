@@ -399,6 +399,7 @@ mod tests {
             file: &file,
             source,
             is_ts: file_kind == FileKind::Gts,
+            file_lines: std::cell::OnceCell::new(),
         };
         file.root
             .syntax()

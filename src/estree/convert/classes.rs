@@ -1277,6 +1277,7 @@ mod tests {
             file: &file,
             source,
             is_ts: true,
+            file_lines: std::cell::OnceCell::new(),
         };
         let parameters: Vec<TsParameterProperty> = file
             .root

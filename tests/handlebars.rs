@@ -1048,6 +1048,51 @@ mod details {
     }
 }
 
+mod quoted_positions {
+    //! `Error::message_at`, which parseFile uses to quote a position in the
+    //! whole file.
+    use super::*;
+
+    fn first_error(template: &str) -> Error {
+        let (_, errors) = parse_recovering(template, ParseOptions::default());
+        errors
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("{template:?} did not fail"))
+    }
+
+    #[test]
+    fn each_kind_records_the_offset_it_quotes() {
+        // A parse error quotes the line where the last token ended.
+        let error = first_error("x\n{{foo bar=\n}}");
+        assert!(error.message.starts_with("Parse error on line 2:"));
+        assert_eq!(error.quoted_offset, Some(12));
+        assert_eq!(first_error("{{}}").quoted_offset, Some(2));
+        let error = first_error("x\n{{foo.[bar}}");
+        assert!(error.message.starts_with("Lexical error on line 2."));
+        assert_eq!(error.quoted_offset, Some(8));
+        let error = first_error("x\n{{#if a}}{{/each}}");
+        assert!(error.message.ends_with(" - 2:3"));
+        assert_eq!(error.quoted_offset, Some(5));
+    }
+
+    #[test]
+    fn rewrites_only_the_quoted_numbers() {
+        let error = first_error("x\n{{foo bar=}}");
+        let rewritten = error.message_at(12, 30);
+        assert!(rewritten.starts_with("Parse error on line 12:\n"));
+        assert_eq!(
+            rewritten.split_once('\n').map(|(_, rest)| rest),
+            error.message.split_once('\n').map(|(_, rest)| rest)
+        );
+        let error = first_error("x\n{{foo.[bar}}");
+        let rewritten = error.message_at(12, 30);
+        assert!(rewritten.starts_with("Lexical error on line 12. Unrecognized text.\n"));
+        let error = first_error("x\n{{#if a}}{{/each}}");
+        assert_eq!(error.message_at(12, 30), "if doesn't match each - 12:30");
+    }
+}
+
 mod recovery {
     //! `parse_recovering`, which has no upstream counterpart.
     use super::*;

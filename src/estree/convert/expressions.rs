@@ -845,6 +845,7 @@ mod tests {
             file: &file,
             source,
             is_ts: file_kind == FileKind::Gts,
+            file_lines: std::cell::OnceCell::new(),
         };
         let Some(expression) = file
             .root
@@ -865,6 +866,7 @@ mod tests {
             file: &file,
             source,
             is_ts: file_kind == FileKind::Gts,
+            file_lines: std::cell::OnceCell::new(),
         };
         let Some(statement) = file
             .root
@@ -917,6 +919,7 @@ mod tests {
             file: &file,
             source,
             is_ts: false,
+            file_lines: std::cell::OnceCell::new(),
         };
         let nodes: Vec<_> = file.root.syntax().descendants().collect();
         let keys: Vec<String> = nodes

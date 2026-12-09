@@ -878,6 +878,7 @@ mod tests {
             file,
             source,
             is_ts: true,
+            file_lines: std::cell::OnceCell::new(),
         }
     }
 

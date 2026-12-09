@@ -1,5 +1,7 @@
 //! Templates: the Glimmer tree of each tag, in ember-estree's shape.
 
+use std::cell::OnceCell;
+
 use biome_js_syntax::JsGlimmerTemplate;
 use biome_rowan::AstNode;
 
@@ -8,7 +10,7 @@ use crate::ast;
 use crate::estree::nodes::*;
 use crate::estree::values::{GlimmerSpan, Loc, Span, StripCode, Text};
 use crate::parser::ParseError;
-use crate::source::{Source, SourceSpan};
+use crate::source::{LineBreaks, LineIndex, Source, SourceSpan};
 use crate::transfer::{DEFAULT_STRIP_FLAGS, EMPTY_STRIP_FLAGS};
 
 impl Converter<'_> {
@@ -54,6 +56,8 @@ impl Converter<'_> {
             content,
             content_start: tag.content_start,
             source: Source::new(content, None),
+            file_text: self.source,
+            file_lines: &self.file_lines,
         }
     }
 }
@@ -76,6 +80,8 @@ struct TemplateConverter<'a> {
     /// Where the content starts in the file, in bytes.
     content_start: usize,
     source: Source,
+    file_text: &'a str,
+    file_lines: &'a OnceCell<LineIndex>,
 }
 
 impl TemplateConverter<'_> {
@@ -117,26 +123,53 @@ impl TemplateConverter<'_> {
         GlimmerSpan(self.file_span(span))
     }
 
+    /// The line, from 1, and the column, in UTF-16 code units from 0, of a
+    /// byte offset in the file, as every `loc` gives them.
+    fn file_position(&self, offset: usize) -> (usize, usize) {
+        let lines = self
+            .file_lines
+            .get_or_init(|| LineIndex::with_breaks(self.file_text, LineBreaks::JavaScript));
+        let line_index = lines.line_index(offset);
+        let line_start = lines.line_start(line_index);
+        let column = lines.utf16_offset(offset) - lines.utf16_offset(line_start);
+        (line_index + 1, column)
+    }
+
+    /// The error with the line and column in its message counted in the
+    /// file, where the parser counted them in the template.
     fn convert_error(&self, error: &ParseError) -> TemplateError {
         let text = |value: &str| Text::Owned(value.to_owned());
         match error {
-            ParseError::Syntax(syntax) => TemplateError {
-                name: text("SyntaxError"),
-                message: text(&syntax.message),
-                code: Some(text(&syntax.code)),
-                span: Some(self.glimmer_span(&syntax.location)),
-            },
-            ParseError::Handlebars(handlebars) => TemplateError {
-                name: text("Error"),
-                message: text(&handlebars.message),
-                code: None,
-                span: handlebars.span.map(|span| {
-                    GlimmerSpan(Span::new(
-                        self.content_start + span.start,
-                        self.content_start + span.end,
-                    ))
-                }),
-            },
+            ParseError::Syntax(syntax) => {
+                let span = self.glimmer_span(&syntax.location);
+                let (line, column) = self.file_position(span.0.start as usize);
+                TemplateError {
+                    name: text("SyntaxError"),
+                    message: Text::Owned(syntax.message_at(&self.source, line, column)),
+                    code: Some(text(&syntax.code)),
+                    span: Some(span),
+                }
+            }
+            ParseError::Handlebars(handlebars) => {
+                let message = match handlebars.quoted_offset {
+                    Some(offset) => {
+                        let (line, column) = self.file_position(self.content_start + offset);
+                        handlebars.message_at(line, column)
+                    }
+                    None => handlebars.message.clone(),
+                };
+                TemplateError {
+                    name: text("Error"),
+                    message: Text::Owned(message),
+                    code: None,
+                    span: handlebars.span.map(|span| {
+                        GlimmerSpan(Span::new(
+                            self.content_start + span.start,
+                            self.content_start + span.end,
+                        ))
+                    }),
+                }
+            }
             _ => TemplateError {
                 name: text("Error"),
                 message: Text::Owned(error.message()),

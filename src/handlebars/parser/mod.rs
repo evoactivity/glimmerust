@@ -146,11 +146,9 @@ impl<'a> Parser<'a> {
             Ok(token) => token.clone(),
             Err(error) => return error,
         };
-        let line = if self.started {
-            self.lexer.lines().line_number(self.last_end)
-        } else {
-            1
-        };
+        // Jison quotes the line where the last token ended, or the first.
+        let quoted_offset = if self.started { self.last_end } else { 0 };
+        let line = self.lexer.lines().line_number(quoted_offset);
         let expected: Vec<String> = expected
             .iter()
             .map(|kind| format!("'{}'", kind.name()))
@@ -164,6 +162,7 @@ impl<'a> Parser<'a> {
                 token.kind.name()
             ),
             span: Some(token.span),
+            quoted_offset: Some(quoted_offset),
         }
     }
 

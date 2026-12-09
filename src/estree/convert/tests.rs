@@ -124,6 +124,7 @@ fn marks_unconverted_nodes() {
         file: &file,
         source,
         is_ts: false,
+        file_lines: std::cell::OnceCell::new(),
     };
     let jsx = biome_js_parser::parse(
         source,

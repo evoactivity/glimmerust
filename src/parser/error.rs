@@ -25,19 +25,12 @@ impl SyntaxError {
         let description = description.into();
         let code = location.as_string(source).to_owned();
         let start = location.loc(source).start;
-        let quoted_code = if code.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "\n\n|\n|  {}\n|\n\n",
-                code.split('\n').collect::<Vec<_>>().join("\n|  ")
-            )
-        };
-        let message = format!(
-            "{description}: {quoted_code}(error occurred in '{}' @ line {} : column {})",
+        let message = format_message(
+            &description,
+            &code,
             location.module(source),
             start.line,
-            start.column
+            start.column,
         );
         SyntaxError {
             description,
@@ -46,6 +39,37 @@ impl SyntaxError {
             location,
         }
     }
+
+    /// The message with `line` and `column` in place of the start of the
+    /// location, for a template that starts part-way through a larger file.
+    pub fn message_at(&self, source: &Source, line: usize, column: usize) -> String {
+        format_message(
+            &self.description,
+            &self.code,
+            self.location.module(source),
+            line,
+            column,
+        )
+    }
+}
+
+/// The message of a syntax error, which quotes the code and its position.
+fn format_message(
+    description: &str,
+    code: &str,
+    module: &str,
+    line: usize,
+    column: usize,
+) -> String {
+    let quoted_code = if code.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n\n|\n|  {}\n|\n\n",
+            code.split('\n').collect::<Vec<_>>().join("\n|  ")
+        )
+    };
+    format!("{description}: {quoted_code}(error occurred in '{module}' @ line {line} : column {column})")
 }
 
 /// Why a template could not be parsed.

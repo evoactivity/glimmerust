@@ -523,6 +523,7 @@ mod tests {
             file: &file,
             source,
             is_ts: false,
+            file_lines: std::cell::OnceCell::new(),
         };
         let AnyJsRoot::JsModule(module) = &file.root else {
             panic!("expected a module");
@@ -545,6 +546,7 @@ mod tests {
             file: &file,
             source,
             is_ts: false,
+            file_lines: std::cell::OnceCell::new(),
         };
         let Some(bogus) = file
             .root

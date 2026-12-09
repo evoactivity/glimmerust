@@ -218,6 +218,7 @@ pub(super) fn inverse_on_decorator() -> Error {
         kind: ErrorKind::InverseOnDecorator,
         message: "Unexpected inverse block on decorator".to_owned(),
         span: None,
+        quoted_offset: None,
     }
 }
 
