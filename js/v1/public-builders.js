@@ -1,7 +1,7 @@
 import { asPresentArray, isPresentArray } from "../util.js";
 import { deprecate, assert } from "../util.js";
 
-import { isVoidTag } from "../generation/void-tags.js";
+import { isVoidTag } from "../generation/printer.js";
 import { SYNTHETIC_LOCATION } from "../source/location.js";
 import { Source } from "../source/source.js";
 import { SourceSpan } from "../source/span.js";
