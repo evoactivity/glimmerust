@@ -31,6 +31,7 @@
     "index.d.cts"
   ],
   "scripts": {
+    "bench": "node bench/index.js",
     "build": "./build.sh",
     "codegen": "cargo run -p codegen",
     "format": "prettier . --write",
