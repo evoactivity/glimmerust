@@ -1,0 +1,1 @@
+If you find a bug upstream whilst porting behaviour, log it in scratch/upstream-bugs.md and please report it to the original repository. Update the log with the upstream bug number and a link to the original issue. If you are unsure whether a bug is upstream. The port will have it's behaviour fixed with a comment in the code and a link to the upstream issue.
