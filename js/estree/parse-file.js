@@ -58,6 +58,8 @@ export const fileVisitorKeys = {
  * `.gts`, `.ts`, `.mts` or `.cts` are TypeScript. Any other name, or none,
  * throws a TypeError.
  *
+ * `program.comments` is the same array as the File's `comments`.
+ *
  * With `options.tokens`, `program.tokens` is the token list of the whole
  * file that ESLint reads, and each GlimmerTemplate's `tokens` is its part
  * of that list.
@@ -93,6 +95,8 @@ export function parseFile(source, options) {
     stopReading();
     freeTransferBuffer(address);
   }
+  // ESLint reads the comments from the program, so it shares the array.
+  program.comments = comments;
   if (tokens !== null) program.tokens = tokens;
   const templateErrors = [];
   for (const template of templates) {

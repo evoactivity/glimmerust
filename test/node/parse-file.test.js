@@ -72,6 +72,7 @@ describe("parseFile", function () {
       hashbang: null,
       start: 0,
       end: 39,
+      comments: [],
     });
   });
 
@@ -295,6 +296,17 @@ describe("parseFile", function () {
     ]);
     // oxc-parser does not list the hashbang in TypeScript.
     expect(parseFile(source, { filename: "a.gts" }).comments).to.have.length(2);
+  });
+
+  it("gives the program the File's comments array, where ESLint reads it", function () {
+    const source = "// a\nx; /* b */ <template>{{! c }}</template>";
+    for (const filename of ["a.gjs", "a.gts", "a.hbs"]) {
+      for (const tokens of [false, true]) {
+        const file = parseFile(source, { filename, tokens });
+        expect(file.program.comments).to.equal(file.comments);
+        expect(file.comments).to.have.length(filename === "a.hbs" ? 1 : 2);
+      }
+    }
   });
 
   it("converts statements and module declarations", function () {

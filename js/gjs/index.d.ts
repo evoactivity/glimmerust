@@ -136,6 +136,10 @@ export interface Token {
 export interface Program extends Node {
   type: "Program";
   /**
+   * The same array as {@link File.comments}, where ESLint reads it.
+   */
+  comments: Array<Comment | Node>;
+  /**
    * Every token of the file in source order, with `options.tokens`. Comments
    * outside templates are not tokens. Each `GlimmerTemplate` has the part of
    * the list from its `<template>` to its `</template>` as `tokens`, with
