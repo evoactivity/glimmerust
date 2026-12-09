@@ -7,6 +7,7 @@ use biome_js_syntax::{
 };
 use biome_rowan::{AstNode, AstNodeList, AstSeparatedList};
 
+use super::patterns::set_pattern_type_annotation;
 use super::Converter;
 use crate::estree::nodes::*;
 use crate::estree::values::{Span, Text};
@@ -233,13 +234,8 @@ impl Converter<'_> {
                     annotation.type_annotation().ok()
                 }
             };
-            if let (Some(annotation), Pattern::Identifier(identifier)) = (type_annotation, &mut id)
-            {
-                // typescript-estree puts the annotation on the identifier,
-                // whose span then covers it.
-                let annotation = self.convert_type_annotation(&annotation);
-                identifier.span.end = annotation.span.end;
-                identifier.type_annotation = Some(Box::new(annotation));
+            if let Some(annotation) = type_annotation {
+                set_pattern_type_annotation(&mut id, self.convert_type_annotation(&annotation));
             }
         }
         let init = declarator.initializer().map(|initializer| {
