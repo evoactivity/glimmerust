@@ -89,7 +89,6 @@ impl Converter<'_> {
 
     /// The return type of a function, which can also be a type predicate
     /// such as `: x is string`.
-    #[expect(dead_code, reason = "the functions family calls it")]
     pub(super) fn convert_return_type(
         &self,
         annotation: &TsReturnTypeAnnotation,

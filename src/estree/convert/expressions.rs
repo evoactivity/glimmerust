@@ -122,13 +122,6 @@ impl Converter<'_> {
     }
 
     /// The name of an object member.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the expressions family calls it for object members"
-        )
-    )]
     pub(super) fn convert_object_member_name(&self, name: &AnyJsObjectMemberName) -> PropertyKey {
         match name {
             AnyJsObjectMemberName::JsLiteralMemberName(name) => PropertyKey {

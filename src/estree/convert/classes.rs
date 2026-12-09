@@ -776,10 +776,6 @@ impl Converter<'_> {
     }
 
     /// A constructor parameter with a modifier, such as `private a`.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the functions family calls it for constructors")
-    )]
     pub(super) fn convert_property_parameter(&self, parameter: &TsPropertyParameter) -> Pattern {
         let modifiers = self.convert_modifiers(parameter.modifiers().syntax());
         Pattern::ParameterProperty(Box::new(TsParameterProperty {
@@ -1169,8 +1165,7 @@ mod tests {
         assert_eq!(get_text(source, &name.name), "g");
         assert_eq!(name.span, Span::new(36, 38));
         assert!(get_method(&members[4]).computed);
-        // The functions family converts the values.
-        assert!(matches!(method.value, Expression::Unconverted(_)));
+        assert!(matches!(method.value, Expression::Function(_)));
         assert!(method.recovered.is_none());
     }
 

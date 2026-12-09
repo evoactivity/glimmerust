@@ -32,7 +32,7 @@ pub(in crate::estree) enum Recovery {
 }
 
 impl Recovery {
-    fn to_text(self) -> Text {
+    pub(super) fn to_text(self) -> Text {
         Text::Owned(
             match self {
                 Recovery::Missing => "missing",

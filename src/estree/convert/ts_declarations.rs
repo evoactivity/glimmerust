@@ -297,6 +297,14 @@ pub(super) fn mark_declared(declaration: &mut Declaration, span: Span) {
             declaration.declare = true;
             declaration.span = span;
         }
+        Declaration::Function(declaration) => {
+            declaration.declare = true;
+            declaration.span = span;
+        }
+        Declaration::TsDeclareFunction(declaration) => {
+            declaration.declare = true;
+            declaration.span = span;
+        }
         Declaration::TsInterface(declaration) => {
             declaration.declare = true;
             declaration.span = span;
@@ -320,7 +328,6 @@ pub(super) fn mark_declared(declaration: &mut Declaration, span: Span) {
         // `declare import a = b` is not valid TypeScript, and oxc has no
         // `declare` key on `TSImportEqualsDeclaration`.
         Declaration::TsImportEquals(_) => {}
-        // The functions family's declarations need arms here once merged.
         Declaration::Recovered(_) | Declaration::Unconverted(_) => {}
     }
 }

@@ -335,14 +335,20 @@ export function readExpression() {
     case 7:
       return readGlimmerTemplate();
     case 8:
-      return readClassExpression();
+      return readFunctionExpression();
     case 9:
-      return readClassPrivateName();
+      return readArrowFunctionExpression();
     case 10:
-      return readRecoveredIdentifier();
+      return readTsEmptyBodyFunctionExpression();
     case 11:
-      return readRecoveredSequence();
+      return readClassExpression();
     case 12:
+      return readClassPrivateName();
+    case 13:
+      return readRecoveredIdentifier();
+    case 14:
+      return readRecoveredSequence();
+    case 15:
       return readUnconverted();
     default:
       throw new Error("Unknown Expression in the transfer buffer");
@@ -358,6 +364,119 @@ export function readObjectMember() {
     default:
       throw new Error("Unknown ObjectMember in the transfer buffer");
   }
+}
+
+export function readFunctionDeclaration() {
+  const id = readU8() === 0 ? null : readIdentifier();
+  const generator = readBool();
+  const async = readBool();
+  const declare = readBool();
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const params = readList(readPattern);
+  const returnType = readU8() === 0 ? null : readTsTypeAnnotation();
+  const body = readFunctionBodySlot();
+  const expression = readBool();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "FunctionDeclaration", id, generator, async, declare, typeParameters, params, returnType, body, expression, start, end }
+    : { type: "FunctionDeclaration", id, generator, async, params, body, expression, start, end };
+}
+
+export function readFunctionExpression() {
+  const id = readU8() === 0 ? null : readIdentifier();
+  const generator = readBool();
+  const async = readBool();
+  const declare = readBool();
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const params = readList(readPattern);
+  const returnType = readU8() === 0 ? null : readTsTypeAnnotation();
+  const body = readFunctionBodySlot();
+  const expression = readBool();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "FunctionExpression", id, generator, async, declare, typeParameters, params, returnType, body, expression, start, end }
+    : { type: "FunctionExpression", id, generator, async, params, body, expression, start, end };
+}
+
+export function readTsDeclareFunction() {
+  const id = readU8() === 0 ? null : readIdentifier();
+  const generator = readBool();
+  const async = readBool();
+  const declare = readBool();
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const params = readList(readPattern);
+  const returnType = readU8() === 0 ? null : readTsTypeAnnotation();
+  const body = readU8() === 0 ? null : readFunctionBody();
+  const expression = readBool();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "TSDeclareFunction", id, generator, async, declare, typeParameters, params, returnType, body, expression, start, end }
+    : { type: "TSDeclareFunction", id, generator, async, params, body, expression, start, end };
+}
+
+export function readTsEmptyBodyFunctionExpression() {
+  const id = readU8() === 0 ? null : readIdentifier();
+  const generator = readBool();
+  const async = readBool();
+  const declare = readBool();
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const params = readList(readPattern);
+  const returnType = readU8() === 0 ? null : readTsTypeAnnotation();
+  const body = readU8() === 0 ? null : readFunctionBody();
+  const expression = readBool();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "TSEmptyBodyFunctionExpression", id, generator, async, declare, typeParameters, params, returnType, body, expression, start, end }
+    : { type: "TSEmptyBodyFunctionExpression", id, generator, async, params, body, expression, start, end };
+}
+
+export function readArrowFunctionExpression() {
+  const expression = readBool();
+  const async = readBool();
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const params = readList(readPattern);
+  const returnType = readU8() === 0 ? null : readTsTypeAnnotation();
+  const body = readArrowFunctionBody();
+  const id = readU8() === 0 ? null : readIdentifier();
+  const generator = readBool();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "ArrowFunctionExpression", expression, async, typeParameters, params, returnType, body, id, generator, start, end }
+    : { type: "ArrowFunctionExpression", expression, async, params, body, id, generator, start, end };
+}
+
+export function readArrowFunctionBody() {
+  switch (readU8()) {
+    case 0:
+      return readFunctionBody();
+    case 1:
+      return readExpression();
+    default:
+      throw new Error("Unknown ArrowFunctionBody in the transfer buffer");
+  }
+}
+
+export function readFunctionBodySlot() {
+  switch (readU8()) {
+    case 0:
+      return readFunctionBody();
+    case 1:
+      return readRecoveredBlock();
+    default:
+      throw new Error("Unknown FunctionBodySlot in the transfer buffer");
+  }
+}
+
+export function readFunctionBody() {
+  const body = readList(readStatement);
+  const start = readU32();
+  const end = readU32();
+  return { type: "BlockStatement", body, start, end };
 }
 
 export function readGlimmerTemplate() {
@@ -1049,25 +1168,300 @@ export function readPattern() {
     case 0:
       return readIdentifier();
     case 1:
-      return readTsParameterProperty();
+      return readObjectPattern();
     case 2:
-      return readRecoveredIdentifier();
+      return readArrayPattern();
     case 3:
+      return readRestElement();
+    case 4:
+      return readAssignmentPattern();
+    case 5:
+      return readTsParameterProperty();
+    case 6:
+      return readRecoveredIdentifier();
+    case 7:
       return readUnconverted();
     default:
       throw new Error("Unknown Pattern in the transfer buffer");
   }
 }
 
+export function readObjectPattern() {
+  const decorators = readList(readDecorator);
+  const properties = readList(readBindingPatternMember);
+  const optional = readBool();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "ObjectPattern", decorators, properties, optional, typeAnnotation, start, end }
+    : { type: "ObjectPattern", properties, start, end };
+}
+
+export function readBindingPatternMember() {
+  switch (readU8()) {
+    case 0:
+      return readBindingProperty();
+    case 1:
+      return readRestElement();
+    case 2:
+      return readRecoveredRestElement();
+    case 3:
+      return readUnconverted();
+    default:
+      throw new Error("Unknown BindingPatternMember in the transfer buffer");
+  }
+}
+
+export function readBindingProperty() {
+  const kind = readString();
+  const key = readExpression();
+  const value = readPattern();
+  const method = readBool();
+  const shorthand = readBool();
+  const computed = readBool();
+  const optional = readBool();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "Property", kind, key, value, method, shorthand, computed, optional, start, end }
+    : { type: "Property", kind, key, value, method, shorthand, computed, start, end };
+}
+
+export function readArrayPattern() {
+  const decorators = readList(readDecorator);
+  const elements = readList(() => readU8() === 0 ? null : readPattern());
+  const optional = readBool();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "ArrayPattern", decorators, elements, optional, typeAnnotation, start, end }
+    : { type: "ArrayPattern", elements, start, end };
+}
+
+export function readRestElement() {
+  const decorators = readList(readDecorator);
+  const argument = readPattern();
+  const optional = readBool();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const value = readU8() === 0 ? null : readExpression();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "RestElement", decorators, argument, optional, typeAnnotation, value, start, end }
+    : { type: "RestElement", argument, start, end };
+}
+
+export function readAssignmentPattern() {
+  const decorators = readList(readDecorator);
+  const left = readPattern();
+  const right = readExpression();
+  const optional = readBool();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "AssignmentPattern", decorators, left, right, optional, typeAnnotation, start, end }
+    : { type: "AssignmentPattern", left, right, start, end };
+}
+
+export function readRecoveredRestElement() {
+  const decorators = readList(readDecorator);
+  const argument = readRecoveredIdentifier();
+  const optional = readBool();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const value = readU8() === 0 ? null : readExpression();
+  const recovered = readString();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "RestElement", decorators, argument, optional, typeAnnotation, value, recovered, start, end }
+    : { type: "RestElement", argument, recovered, start, end };
+}
+
 export function readAssignmentTarget() {
   switch (readU8()) {
     case 0:
-      return readRecoveredIdentifier();
+      return readIdentifier();
     case 1:
+      return readStaticMemberAssignment();
+    case 2:
+      return readComputedMemberAssignment();
+    case 3:
+      return readObjectAssignmentPattern();
+    case 4:
+      return readArrayAssignmentPattern();
+    case 5:
+      return readAssignmentRestElement();
+    case 6:
+      return readAssignmentTargetWithDefault();
+    case 7:
+      return readTsAsAssignment();
+    case 8:
+      return readTsSatisfiesAssignment();
+    case 9:
+      return readTsNonNullAssignment();
+    case 10:
+      return readTsTypeAssertionAssignment();
+    case 11:
+      return readRecoveredIdentifier();
+    case 12:
       return readUnconverted();
     default:
       throw new Error("Unknown AssignmentTarget in the transfer buffer");
   }
+}
+
+export function readStaticMemberAssignment() {
+  const object = readExpression();
+  const property = readAssignmentMemberName();
+  const optional = readBool();
+  const computed = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "MemberExpression", object, property, optional, computed, start, end };
+}
+
+export function readAssignmentMemberName() {
+  switch (readU8()) {
+    case 0:
+      return readIdentifier();
+    case 1:
+      return readAssignmentPrivateName();
+    case 2:
+      return readRecoveredIdentifier();
+    case 3:
+      return readUnconverted();
+    default:
+      throw new Error("Unknown AssignmentMemberName in the transfer buffer");
+  }
+}
+
+export function readAssignmentPrivateName() {
+  const name = readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "PrivateIdentifier", name, start, end };
+}
+
+export function readComputedMemberAssignment() {
+  const object = readExpression();
+  const property = readExpression();
+  const optional = readBool();
+  const computed = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "MemberExpression", object, property, optional, computed, start, end };
+}
+
+export function readObjectAssignmentPattern() {
+  const decorators = readList(readDecorator);
+  const properties = readList(readAssignmentPatternMember);
+  const optional = readBool();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "ObjectPattern", decorators, properties, optional, typeAnnotation, start, end }
+    : { type: "ObjectPattern", properties, start, end };
+}
+
+export function readAssignmentPatternMember() {
+  switch (readU8()) {
+    case 0:
+      return readAssignmentTargetProperty();
+    case 1:
+      return readAssignmentRestElement();
+    case 2:
+      return readRecoveredRestElement();
+    default:
+      throw new Error("Unknown AssignmentPatternMember in the transfer buffer");
+  }
+}
+
+export function readAssignmentTargetProperty() {
+  const kind = readString();
+  const key = readExpression();
+  const value = readAssignmentTarget();
+  const method = readBool();
+  const shorthand = readBool();
+  const computed = readBool();
+  const optional = readBool();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "Property", kind, key, value, method, shorthand, computed, optional, start, end }
+    : { type: "Property", kind, key, value, method, shorthand, computed, start, end };
+}
+
+export function readArrayAssignmentPattern() {
+  const decorators = readList(readDecorator);
+  const elements = readList(() => readU8() === 0 ? null : readAssignmentTarget());
+  const optional = readBool();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "ArrayPattern", decorators, elements, optional, typeAnnotation, start, end }
+    : { type: "ArrayPattern", elements, start, end };
+}
+
+export function readAssignmentRestElement() {
+  const decorators = readList(readDecorator);
+  const argument = readAssignmentTarget();
+  const optional = readBool();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const value = readU8() === 0 ? null : readExpression();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "RestElement", decorators, argument, optional, typeAnnotation, value, start, end }
+    : { type: "RestElement", argument, start, end };
+}
+
+export function readAssignmentTargetWithDefault() {
+  const decorators = readList(readDecorator);
+  const left = readAssignmentTarget();
+  const right = readExpression();
+  const optional = readBool();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "AssignmentPattern", decorators, left, right, optional, typeAnnotation, start, end }
+    : { type: "AssignmentPattern", left, right, start, end };
+}
+
+export function readTsAsAssignment() {
+  const expression = readAssignmentTarget();
+  const typeAnnotation = readTsType();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSAsExpression", expression, typeAnnotation, start, end };
+}
+
+export function readTsSatisfiesAssignment() {
+  const expression = readAssignmentTarget();
+  const typeAnnotation = readTsType();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSSatisfiesExpression", expression, typeAnnotation, start, end };
+}
+
+export function readTsNonNullAssignment() {
+  const expression = readAssignmentTarget();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSNonNullExpression", expression, start, end };
+}
+
+export function readTsTypeAssertionAssignment() {
+  const typeAnnotation = readTsType();
+  const expression = readAssignmentTarget();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTypeAssertion", typeAnnotation, expression, start, end };
 }
 
 export function readProgram() {
@@ -1267,20 +1661,24 @@ export function readDeclaration() {
     case 1:
       return readClassDeclaration();
     case 2:
-      return readTsInterfaceDeclaration();
+      return readFunctionDeclaration();
     case 3:
-      return readTsTypeAliasDeclaration();
+      return readTsDeclareFunction();
     case 4:
-      return readTsEnumDeclaration();
+      return readTsInterfaceDeclaration();
     case 5:
-      return readTsModuleDeclaration();
+      return readTsTypeAliasDeclaration();
     case 6:
-      return readTsBodilessModuleDeclaration();
+      return readTsEnumDeclaration();
     case 7:
-      return readTsImportEqualsDeclaration();
+      return readTsModuleDeclaration();
     case 8:
-      return readRecoveredStatement();
+      return readTsBodilessModuleDeclaration();
     case 9:
+      return readTsImportEqualsDeclaration();
+    case 10:
+      return readRecoveredStatement();
+    case 11:
       return readUnconverted();
     default:
       throw new Error("Unknown Declaration in the transfer buffer");

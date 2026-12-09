@@ -12,6 +12,7 @@ use biome_js_syntax::{
 };
 use biome_rowan::{AstNode, AstNodeList, AstSeparatedList, SyntaxResult, TriviaPieceKind};
 
+use super::patterns::set_pattern_type_annotation;
 use super::Converter;
 use crate::estree::nodes::*;
 use crate::estree::values::{Span, Text};
@@ -342,14 +343,10 @@ impl Converter<'_> {
         }
     }
 
-    /// Puts a type annotation on a binding identifier, as typescript-estree
-    /// does. The identifier's span then covers it.
+    /// Puts a type annotation on a binding identifier or pattern, as
+    /// typescript-estree does. The pattern's span then covers it.
     fn annotate_pattern(&self, pattern: &mut Pattern, annotation: &TsTypeAnnotation) {
-        if let Pattern::Identifier(identifier) = pattern {
-            let annotation = self.convert_type_annotation(annotation);
-            identifier.span.end = annotation.span.end;
-            identifier.type_annotation = Some(Box::new(annotation));
-        }
+        set_pattern_type_annotation(pattern, self.convert_type_annotation(annotation));
     }
 
     pub(super) fn convert_block_statement(&self, block: &JsBlockStatement) -> BlockStatement {
