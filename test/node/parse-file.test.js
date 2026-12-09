@@ -186,12 +186,14 @@ describe("parseFile", function () {
   });
 
   it("marks nodes it cannot convert yet", function () {
-    const [statement] = parseFile("foo();", { filename: "a.gjs" }).program.body;
-    expect(statement.expression).to.deep.equal({
+    const [declaration] = parseFile("let x: number;", { filename: "a.gts" })
+      .program.body;
+    const annotation = declaration.declarations[0].id.typeAnnotation;
+    expect(annotation.typeAnnotation).to.deep.equal({
       type: "Unconverted",
-      biomeKind: "JS_CALL_EXPRESSION",
-      start: 0,
-      end: 5,
+      biomeKind: "TS_NUMBER_TYPE",
+      start: 7,
+      end: 13,
     });
   });
 
