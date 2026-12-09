@@ -135,16 +135,36 @@ pub(super) fn write_expression(writer: &mut Writer, node: &Expression) {
             writer.write_u8(7);
             write_glimmer_template(writer, value);
         }
-        Expression::Recovered(value) => {
+        Expression::TsAs(value) => {
             writer.write_u8(8);
+            write_ts_as_expression(writer, value);
+        }
+        Expression::TsSatisfies(value) => {
+            writer.write_u8(9);
+            write_ts_satisfies_expression(writer, value);
+        }
+        Expression::TsNonNull(value) => {
+            writer.write_u8(10);
+            write_ts_non_null_expression(writer, value);
+        }
+        Expression::TsTypeAssertion(value) => {
+            writer.write_u8(11);
+            write_ts_type_assertion(writer, value);
+        }
+        Expression::TsInstantiation(value) => {
+            writer.write_u8(12);
+            write_ts_instantiation_expression(writer, value);
+        }
+        Expression::Recovered(value) => {
+            writer.write_u8(13);
             write_recovered_identifier(writer, value);
         }
         Expression::RecoveredSequence(value) => {
-            writer.write_u8(9);
+            writer.write_u8(14);
             write_recovered_sequence(writer, value);
         }
         Expression::Unconverted(value) => {
-            writer.write_u8(10);
+            writer.write_u8(15);
             write_unconverted(writer, value);
         }
     }
@@ -1107,12 +1127,152 @@ pub(super) fn write_ts_type_annotation(writer: &mut Writer, node: &TsTypeAnnotat
 
 pub(super) fn write_ts_type(writer: &mut Writer, node: &TsType) {
     match node {
-        TsType::Recovered(value) => {
+        TsType::Any(value) => {
             writer.write_u8(0);
+            write_ts_any_keyword(writer, value);
+        }
+        TsType::Unknown(value) => {
+            writer.write_u8(1);
+            write_ts_unknown_keyword(writer, value);
+        }
+        TsType::Number(value) => {
+            writer.write_u8(2);
+            write_ts_number_keyword(writer, value);
+        }
+        TsType::Object(value) => {
+            writer.write_u8(3);
+            write_ts_object_keyword(writer, value);
+        }
+        TsType::Boolean(value) => {
+            writer.write_u8(4);
+            write_ts_boolean_keyword(writer, value);
+        }
+        TsType::BigInt(value) => {
+            writer.write_u8(5);
+            write_ts_big_int_keyword(writer, value);
+        }
+        TsType::String(value) => {
+            writer.write_u8(6);
+            write_ts_string_keyword(writer, value);
+        }
+        TsType::Symbol(value) => {
+            writer.write_u8(7);
+            write_ts_symbol_keyword(writer, value);
+        }
+        TsType::Void(value) => {
+            writer.write_u8(8);
+            write_ts_void_keyword(writer, value);
+        }
+        TsType::Undefined(value) => {
+            writer.write_u8(9);
+            write_ts_undefined_keyword(writer, value);
+        }
+        TsType::Never(value) => {
+            writer.write_u8(10);
+            write_ts_never_keyword(writer, value);
+        }
+        TsType::Null(value) => {
+            writer.write_u8(11);
+            write_ts_null_keyword(writer, value);
+        }
+        TsType::This(value) => {
+            writer.write_u8(12);
+            write_ts_this_type(writer, value);
+        }
+        TsType::Reference(value) => {
+            writer.write_u8(13);
+            write_ts_type_reference(writer, value);
+        }
+        TsType::Literal(value) => {
+            writer.write_u8(14);
+            write_ts_literal_type(writer, value);
+        }
+        TsType::TemplateLiteral(value) => {
+            writer.write_u8(15);
+            write_ts_template_literal_type(writer, value);
+        }
+        TsType::TypeLiteral(value) => {
+            writer.write_u8(16);
+            write_ts_type_literal(writer, value);
+        }
+        TsType::Union(value) => {
+            writer.write_u8(17);
+            write_ts_union_type(writer, value);
+        }
+        TsType::Intersection(value) => {
+            writer.write_u8(18);
+            write_ts_intersection_type(writer, value);
+        }
+        TsType::Array(value) => {
+            writer.write_u8(19);
+            write_ts_array_type(writer, value);
+        }
+        TsType::Tuple(value) => {
+            writer.write_u8(20);
+            write_ts_tuple_type(writer, value);
+        }
+        TsType::NamedTupleMember(value) => {
+            writer.write_u8(21);
+            write_ts_named_tuple_member(writer, value);
+        }
+        TsType::Optional(value) => {
+            writer.write_u8(22);
+            write_ts_optional_type(writer, value);
+        }
+        TsType::Rest(value) => {
+            writer.write_u8(23);
+            write_ts_rest_type(writer, value);
+        }
+        TsType::Function(value) => {
+            writer.write_u8(24);
+            write_ts_function_type(writer, value);
+        }
+        TsType::Constructor(value) => {
+            writer.write_u8(25);
+            write_ts_constructor_type(writer, value);
+        }
+        TsType::Conditional(value) => {
+            writer.write_u8(26);
+            write_ts_conditional_type(writer, value);
+        }
+        TsType::Infer(value) => {
+            writer.write_u8(27);
+            write_ts_infer_type(writer, value);
+        }
+        TsType::Mapped(value) => {
+            writer.write_u8(28);
+            write_ts_mapped_type(writer, value);
+        }
+        TsType::IndexedAccess(value) => {
+            writer.write_u8(29);
+            write_ts_indexed_access_type(writer, value);
+        }
+        TsType::Operator(value) => {
+            writer.write_u8(30);
+            write_ts_type_operator(writer, value);
+        }
+        TsType::Query(value) => {
+            writer.write_u8(31);
+            write_ts_type_query(writer, value);
+        }
+        TsType::Import(value) => {
+            writer.write_u8(32);
+            write_ts_import_type(writer, value);
+        }
+        TsType::Predicate(value) => {
+            writer.write_u8(33);
+            write_ts_type_predicate(writer, value);
+        }
+        TsType::Parenthesized(value) => {
+            writer.write_u8(34);
+            write_ts_parenthesized_type(writer, value);
+        }
+        TsType::Recovered(value) => {
+            writer.write_u8(35);
             write_recovered_ts_type(writer, value);
         }
         TsType::Unconverted(value) => {
-            writer.write_u8(1);
+            writer.write_u8(36);
             write_unconverted(writer, value);
         }
     }
@@ -1120,12 +1280,32 @@ pub(super) fn write_ts_type(writer: &mut Writer, node: &TsType) {
 
 pub(super) fn write_ts_signature(writer: &mut Writer, node: &TsSignature) {
     match node {
-        TsSignature::Recovered(value) => {
+        TsSignature::Property(value) => {
             writer.write_u8(0);
+            write_ts_property_signature(writer, value);
+        }
+        TsSignature::Method(value) => {
+            writer.write_u8(1);
+            write_ts_method_signature(writer, value);
+        }
+        TsSignature::Call(value) => {
+            writer.write_u8(2);
+            write_ts_call_signature_declaration(writer, value);
+        }
+        TsSignature::Construct(value) => {
+            writer.write_u8(3);
+            write_ts_construct_signature_declaration(writer, value);
+        }
+        TsSignature::Index(value) => {
+            writer.write_u8(4);
+            write_ts_index_signature(writer, value);
+        }
+        TsSignature::Recovered(value) => {
+            writer.write_u8(5);
             write_recovered_ts_signature(writer, value);
         }
         TsSignature::Unconverted(value) => {
-            writer.write_u8(1);
+            writer.write_u8(6);
             write_unconverted(writer, value);
         }
     }
@@ -1172,6 +1352,592 @@ pub(super) fn write_ts_type_parameter_instantiation(
     for item in &node.params {
         write_ts_type(writer, item);
     }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_any_keyword(writer: &mut Writer, node: &TsAnyKeyword) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_unknown_keyword(writer: &mut Writer, node: &TsUnknownKeyword) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_number_keyword(writer: &mut Writer, node: &TsNumberKeyword) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_object_keyword(writer: &mut Writer, node: &TsObjectKeyword) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_boolean_keyword(writer: &mut Writer, node: &TsBooleanKeyword) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_big_int_keyword(writer: &mut Writer, node: &TsBigIntKeyword) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_string_keyword(writer: &mut Writer, node: &TsStringKeyword) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_symbol_keyword(writer: &mut Writer, node: &TsSymbolKeyword) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_void_keyword(writer: &mut Writer, node: &TsVoidKeyword) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_undefined_keyword(writer: &mut Writer, node: &TsUndefinedKeyword) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_never_keyword(writer: &mut Writer, node: &TsNeverKeyword) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_null_keyword(writer: &mut Writer, node: &TsNullKeyword) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_this_type(writer: &mut Writer, node: &TsThisType) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_type_reference(writer: &mut Writer, node: &TsTypeReference) {
+    write_ts_type_name(writer, &node.type_name);
+    match &node.type_arguments {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_parameter_instantiation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_type_name(writer: &mut Writer, node: &TsTypeName) {
+    match node {
+        TsTypeName::Identifier(value) => {
+            writer.write_u8(0);
+            write_identifier(writer, value);
+        }
+        TsTypeName::Qualified(value) => {
+            writer.write_u8(1);
+            write_ts_qualified_name(writer, value);
+        }
+        TsTypeName::This(value) => {
+            writer.write_u8(2);
+            write_ts_this_expression(writer, value);
+        }
+        TsTypeName::Recovered(value) => {
+            writer.write_u8(3);
+            write_recovered_identifier(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_ts_qualified_name(writer: &mut Writer, node: &TsQualifiedName) {
+    write_ts_type_name(writer, &node.left);
+    write_pattern(writer, &node.right);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_this_expression(writer: &mut Writer, node: &TsThisExpression) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_literal_type(writer: &mut Writer, node: &TsLiteralType) {
+    write_ts_literal(writer, &node.literal);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_literal(writer: &mut Writer, node: &TsLiteral) {
+    match node {
+        TsLiteral::Boolean(value) => {
+            writer.write_u8(0);
+            write_boolean_literal(writer, value);
+        }
+        TsLiteral::Numeric(value) => {
+            writer.write_u8(1);
+            write_numeric_literal(writer, value);
+        }
+        TsLiteral::BigInt(value) => {
+            writer.write_u8(2);
+            write_big_int_literal(writer, value);
+        }
+        TsLiteral::String(value) => {
+            writer.write_u8(3);
+            write_string_literal(writer, value);
+        }
+        TsLiteral::Template(value) => {
+            writer.write_u8(4);
+            write_ts_template_literal(writer, value);
+        }
+        TsLiteral::Negative(value) => {
+            writer.write_u8(5);
+            write_ts_negative_literal(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_ts_template_literal(writer: &mut Writer, node: &TsTemplateLiteral) {
+    writer.write_length(node.quasis.len());
+    for item in &node.quasis {
+        write_ts_template_element(writer, item);
+    }
+    writer.write_length(node.expressions.len());
+    for item in &node.expressions {
+        write_expression(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_template_element(writer: &mut Writer, node: &TsTemplateElement) {
+    write_ts_template_element_value(writer, &node.value);
+    writer.write_bool(node.tail);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_template_element_value(writer: &mut Writer, node: &TsTemplateElementValue) {
+    writer.write_text(&node.raw);
+    match &node.cooked {
+        Some(value) => {
+            writer.write_u8(1);
+            writer.write_text(value);
+        }
+        None => writer.write_u8(0),
+    }
+}
+
+pub(super) fn write_ts_negative_literal(writer: &mut Writer, node: &TsNegativeLiteral) {
+    writer.write_text(&node.operator);
+    write_expression(writer, &node.argument);
+    writer.write_bool(node.prefix);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_template_literal_type(writer: &mut Writer, node: &TsTemplateLiteralType) {
+    writer.write_length(node.quasis.len());
+    for item in &node.quasis {
+        write_ts_template_element(writer, item);
+    }
+    writer.write_length(node.types.len());
+    for item in &node.types {
+        write_ts_type(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_type_literal(writer: &mut Writer, node: &TsTypeLiteral) {
+    writer.write_length(node.members.len());
+    for item in &node.members {
+        write_ts_signature(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_property_signature(writer: &mut Writer, node: &TsPropertySignature) {
+    writer.write_bool(node.computed);
+    writer.write_bool(node.optional);
+    writer.write_bool(node.readonly);
+    write_expression(writer, &node.key);
+    match &node.type_annotation {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_annotation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    match &node.accessibility {
+        Some(value) => {
+            writer.write_u8(1);
+            writer.write_text(value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_bool(node.r#static);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_method_signature(writer: &mut Writer, node: &TsMethodSignature) {
+    write_expression(writer, &node.key);
+    writer.write_bool(node.computed);
+    writer.write_bool(node.optional);
+    writer.write_text(&node.kind);
+    match &node.type_parameters {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_parameter_declaration(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_length(node.params.len());
+    for item in &node.params {
+        write_pattern(writer, item);
+    }
+    match &node.return_type {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_annotation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    match &node.accessibility {
+        Some(value) => {
+            writer.write_u8(1);
+            writer.write_text(value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_bool(node.readonly);
+    writer.write_bool(node.r#static);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_call_signature_declaration(
+    writer: &mut Writer,
+    node: &TsCallSignatureDeclaration,
+) {
+    match &node.type_parameters {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_parameter_declaration(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_length(node.params.len());
+    for item in &node.params {
+        write_pattern(writer, item);
+    }
+    match &node.return_type {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_annotation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_construct_signature_declaration(
+    writer: &mut Writer,
+    node: &TsConstructSignatureDeclaration,
+) {
+    match &node.type_parameters {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_parameter_declaration(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_length(node.params.len());
+    for item in &node.params {
+        write_pattern(writer, item);
+    }
+    match &node.return_type {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_annotation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_index_signature(writer: &mut Writer, node: &TsIndexSignature) {
+    writer.write_length(node.parameters.len());
+    for item in &node.parameters {
+        write_pattern(writer, item);
+    }
+    write_ts_type_annotation(writer, &node.type_annotation);
+    writer.write_bool(node.readonly);
+    writer.write_bool(node.r#static);
+    match &node.accessibility {
+        Some(value) => {
+            writer.write_u8(1);
+            writer.write_text(value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_union_type(writer: &mut Writer, node: &TsUnionType) {
+    writer.write_length(node.types.len());
+    for item in &node.types {
+        write_ts_type(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_intersection_type(writer: &mut Writer, node: &TsIntersectionType) {
+    writer.write_length(node.types.len());
+    for item in &node.types {
+        write_ts_type(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_array_type(writer: &mut Writer, node: &TsArrayType) {
+    write_ts_type(writer, &node.element_type);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_tuple_type(writer: &mut Writer, node: &TsTupleType) {
+    writer.write_length(node.element_types.len());
+    for item in &node.element_types {
+        write_ts_type(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_named_tuple_member(writer: &mut Writer, node: &TsNamedTupleMember) {
+    write_pattern(writer, &node.label);
+    write_ts_type(writer, &node.element_type);
+    writer.write_bool(node.optional);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_optional_type(writer: &mut Writer, node: &TsOptionalType) {
+    write_ts_type(writer, &node.type_annotation);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_rest_type(writer: &mut Writer, node: &TsRestType) {
+    write_ts_type(writer, &node.type_annotation);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_function_type(writer: &mut Writer, node: &TsFunctionType) {
+    match &node.type_parameters {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_parameter_declaration(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_length(node.params.len());
+    for item in &node.params {
+        write_pattern(writer, item);
+    }
+    write_ts_type_annotation(writer, &node.return_type);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_constructor_type(writer: &mut Writer, node: &TsConstructorType) {
+    writer.write_bool(node.r#abstract);
+    match &node.type_parameters {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_parameter_declaration(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_length(node.params.len());
+    for item in &node.params {
+        write_pattern(writer, item);
+    }
+    write_ts_type_annotation(writer, &node.return_type);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_conditional_type(writer: &mut Writer, node: &TsConditionalType) {
+    write_ts_type(writer, &node.check_type);
+    write_ts_type(writer, &node.extends_type);
+    write_ts_type(writer, &node.true_type);
+    write_ts_type(writer, &node.false_type);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_infer_type(writer: &mut Writer, node: &TsInferType) {
+    write_ts_type_parameter(writer, &node.type_parameter);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_mapped_type(writer: &mut Writer, node: &TsMappedType) {
+    write_pattern(writer, &node.key);
+    write_ts_type(writer, &node.constraint);
+    match &node.name_type {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    match &node.type_annotation {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_text(&node.optional);
+    writer.write_text(&node.readonly);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_indexed_access_type(writer: &mut Writer, node: &TsIndexedAccessType) {
+    write_ts_type(writer, &node.object_type);
+    write_ts_type(writer, &node.index_type);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_type_operator(writer: &mut Writer, node: &TsTypeOperator) {
+    writer.write_text(&node.operator);
+    write_ts_type(writer, &node.type_annotation);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_type_query(writer: &mut Writer, node: &TsTypeQuery) {
+    write_ts_query_name(writer, &node.expr_name);
+    match &node.type_arguments {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_parameter_instantiation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_query_name(writer: &mut Writer, node: &TsQueryName) {
+    match node {
+        TsQueryName::Name(value) => {
+            writer.write_u8(0);
+            write_ts_type_name(writer, value);
+        }
+        TsQueryName::Import(value) => {
+            writer.write_u8(1);
+            write_ts_import_type(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_ts_import_type(writer: &mut Writer, node: &TsImportType) {
+    write_string_literal(writer, &node.source);
+    match &node.options {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_import_type_options(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    match &node.qualifier {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_name(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    match &node.type_arguments {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_parameter_instantiation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_import_type_options(writer: &mut Writer, node: &TsImportTypeOptions) {
+    writer.write_length(node.properties.len());
+    for item in &node.properties {
+        write_ts_import_type_option(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_import_type_option(writer: &mut Writer, node: &TsImportTypeOption) {
+    writer.write_text(&node.kind);
+    write_expression(writer, &node.key);
+    write_ts_import_type_option_value(writer, &node.value);
+    writer.write_bool(node.method);
+    writer.write_bool(node.shorthand);
+    writer.write_bool(node.computed);
+    writer.write_bool(node.optional);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_import_type_option_value(
+    writer: &mut Writer,
+    node: &TsImportTypeOptionValue,
+) {
+    match node {
+        TsImportTypeOptionValue::Object(value) => {
+            writer.write_u8(0);
+            write_ts_import_type_options(writer, value);
+        }
+        TsImportTypeOptionValue::String(value) => {
+            writer.write_u8(1);
+            write_string_literal(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_ts_type_predicate(writer: &mut Writer, node: &TsTypePredicate) {
+    write_ts_predicate_name(writer, &node.parameter_name);
+    writer.write_bool(node.asserts);
+    match &node.type_annotation {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_annotation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_predicate_name(writer: &mut Writer, node: &TsPredicateName) {
+    match node {
+        TsPredicateName::Identifier(value) => {
+            writer.write_u8(0);
+            write_identifier(writer, value);
+        }
+        TsPredicateName::This(value) => {
+            writer.write_u8(1);
+            write_ts_this_type(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_ts_parenthesized_type(writer: &mut Writer, node: &TsParenthesizedType) {
+    write_ts_type(writer, &node.type_annotation);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_as_expression(writer: &mut Writer, node: &TsAsExpression) {
+    write_expression(writer, &node.expression);
+    write_ts_type(writer, &node.type_annotation);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_satisfies_expression(writer: &mut Writer, node: &TsSatisfiesExpression) {
+    write_expression(writer, &node.expression);
+    write_ts_type(writer, &node.type_annotation);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_non_null_expression(writer: &mut Writer, node: &TsNonNullExpression) {
+    write_expression(writer, &node.expression);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_type_assertion(writer: &mut Writer, node: &TsTypeAssertion) {
+    write_ts_type(writer, &node.type_annotation);
+    write_expression(writer, &node.expression);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_instantiation_expression(
+    writer: &mut Writer,
+    node: &TsInstantiationExpression,
+) {
+    write_expression(writer, &node.expression);
+    write_ts_type_parameter_instantiation(writer, &node.type_arguments);
     writer.write_file_span(&node.span);
 }
 

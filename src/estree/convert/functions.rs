@@ -108,10 +108,6 @@ impl Converter<'_> {
         Expression::Unconverted(self.unconverted(&parts.member))
     }
 
-    #[expect(
-        dead_code,
-        reason = "the functions family calls it for parameter lists"
-    )]
     pub(super) fn convert_parameter(&self, parameter: &AnyJsParameter) -> Pattern {
         match parameter {
             AnyJsParameter::AnyJsFormalParameter(parameter) => {
@@ -145,7 +141,6 @@ impl Converter<'_> {
     }
 
     /// A parameter, which is also the parameter of a setter.
-    #[expect(dead_code, reason = "the functions family calls it")]
     pub(super) fn convert_formal_parameter(&self, parameter: &AnyJsFormalParameter) -> Pattern {
         match parameter {
             AnyJsFormalParameter::JsBogusParameter(bogus) => self.bogus(bogus.syntax()),

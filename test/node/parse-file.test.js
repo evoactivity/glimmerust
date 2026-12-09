@@ -205,4 +205,19 @@ describe("parseFile", function () {
     expect(body[1].expression.value).to.equal(16n);
     expect(body[1].expression.bigint).to.equal("16");
   });
+
+  it("gives mapped type modifiers oxc-parser's values", function () {
+    const source =
+      "let a: { [K in T]: V }; let b: { readonly [K in T]?: V }; let c: { -readonly [K in T]+?: V };";
+    const types = parseFile(source, { filename: "a.gts" }).program.body.map(
+      (statement) => statement.declarations[0].id.typeAnnotation.typeAnnotation,
+    );
+    expect(
+      types.map(({ optional, readonly }) => [optional, readonly]),
+    ).to.deep.equal([
+      [false, null],
+      [true, true],
+      ["+", "-"],
+    ]);
+  });
 });

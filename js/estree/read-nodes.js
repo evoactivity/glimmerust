@@ -13,6 +13,7 @@ import {
   readStripFlags,
   readU32,
   readU8,
+  setMappedTypeModifiers,
   setParents,
 } from "./reader.js";
 
@@ -104,10 +105,20 @@ export function readExpression() {
     case 7:
       return readGlimmerTemplate();
     case 8:
-      return readRecoveredIdentifier();
+      return readTsAsExpression();
     case 9:
-      return readRecoveredSequence();
+      return readTsSatisfiesExpression();
     case 10:
+      return readTsNonNullExpression();
+    case 11:
+      return readTsTypeAssertion();
+    case 12:
+      return readTsInstantiationExpression();
+    case 13:
+      return readRecoveredIdentifier();
+    case 14:
+      return readRecoveredSequence();
+    case 15:
       return readUnconverted();
     default:
       throw new Error("Unknown Expression in the transfer buffer");
@@ -970,8 +981,78 @@ export function readTsTypeAnnotation() {
 export function readTsType() {
   switch (readU8()) {
     case 0:
-      return readRecoveredTsType();
+      return readTsAnyKeyword();
     case 1:
+      return readTsUnknownKeyword();
+    case 2:
+      return readTsNumberKeyword();
+    case 3:
+      return readTsObjectKeyword();
+    case 4:
+      return readTsBooleanKeyword();
+    case 5:
+      return readTsBigIntKeyword();
+    case 6:
+      return readTsStringKeyword();
+    case 7:
+      return readTsSymbolKeyword();
+    case 8:
+      return readTsVoidKeyword();
+    case 9:
+      return readTsUndefinedKeyword();
+    case 10:
+      return readTsNeverKeyword();
+    case 11:
+      return readTsNullKeyword();
+    case 12:
+      return readTsThisType();
+    case 13:
+      return readTsTypeReference();
+    case 14:
+      return readTsLiteralType();
+    case 15:
+      return readTsTemplateLiteralType();
+    case 16:
+      return readTsTypeLiteral();
+    case 17:
+      return readTsUnionType();
+    case 18:
+      return readTsIntersectionType();
+    case 19:
+      return readTsArrayType();
+    case 20:
+      return readTsTupleType();
+    case 21:
+      return readTsNamedTupleMember();
+    case 22:
+      return readTsOptionalType();
+    case 23:
+      return readTsRestType();
+    case 24:
+      return readTsFunctionType();
+    case 25:
+      return readTsConstructorType();
+    case 26:
+      return readTsConditionalType();
+    case 27:
+      return readTsInferType();
+    case 28:
+      return readTsMappedType();
+    case 29:
+      return readTsIndexedAccessType();
+    case 30:
+      return readTsTypeOperator();
+    case 31:
+      return readTsTypeQuery();
+    case 32:
+      return readTsImportType();
+    case 33:
+      return readTsTypePredicate();
+    case 34:
+      return readTsParenthesizedType();
+    case 35:
+      return readRecoveredTsType();
+    case 36:
       return readUnconverted();
     default:
       throw new Error("Unknown TsType in the transfer buffer");
@@ -981,8 +1062,18 @@ export function readTsType() {
 export function readTsSignature() {
   switch (readU8()) {
     case 0:
-      return readRecoveredTsSignature();
+      return readTsPropertySignature();
     case 1:
+      return readTsMethodSignature();
+    case 2:
+      return readTsCallSignatureDeclaration();
+    case 3:
+      return readTsConstructSignatureDeclaration();
+    case 4:
+      return readTsIndexSignature();
+    case 5:
+      return readRecoveredTsSignature();
+    case 6:
       return readUnconverted();
     default:
       throw new Error("Unknown TsSignature in the transfer buffer");
@@ -1013,6 +1104,494 @@ export function readTsTypeParameterInstantiation() {
   const start = readU32();
   const end = readU32();
   return { type: "TSTypeParameterInstantiation", params, start, end };
+}
+
+export function readTsAnyKeyword() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSAnyKeyword", start, end };
+}
+
+export function readTsUnknownKeyword() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSUnknownKeyword", start, end };
+}
+
+export function readTsNumberKeyword() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSNumberKeyword", start, end };
+}
+
+export function readTsObjectKeyword() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSObjectKeyword", start, end };
+}
+
+export function readTsBooleanKeyword() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSBooleanKeyword", start, end };
+}
+
+export function readTsBigIntKeyword() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSBigIntKeyword", start, end };
+}
+
+export function readTsStringKeyword() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSStringKeyword", start, end };
+}
+
+export function readTsSymbolKeyword() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSSymbolKeyword", start, end };
+}
+
+export function readTsVoidKeyword() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSVoidKeyword", start, end };
+}
+
+export function readTsUndefinedKeyword() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSUndefinedKeyword", start, end };
+}
+
+export function readTsNeverKeyword() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSNeverKeyword", start, end };
+}
+
+export function readTsNullKeyword() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSNullKeyword", start, end };
+}
+
+export function readTsThisType() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSThisType", start, end };
+}
+
+export function readTsTypeReference() {
+  const typeName = readTsTypeName();
+  const typeArguments = readU8() === 0 ? null : readTsTypeParameterInstantiation();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTypeReference", typeName, typeArguments, start, end };
+}
+
+export function readTsTypeName() {
+  switch (readU8()) {
+    case 0:
+      return readIdentifier();
+    case 1:
+      return readTsQualifiedName();
+    case 2:
+      return readTsThisExpression();
+    case 3:
+      return readRecoveredIdentifier();
+    default:
+      throw new Error("Unknown TsTypeName in the transfer buffer");
+  }
+}
+
+export function readTsQualifiedName() {
+  const left = readTsTypeName();
+  const right = readPattern();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSQualifiedName", left, right, start, end };
+}
+
+export function readTsThisExpression() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "ThisExpression", start, end };
+}
+
+export function readTsLiteralType() {
+  const literal = readTsLiteral();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSLiteralType", literal, start, end };
+}
+
+export function readTsLiteral() {
+  switch (readU8()) {
+    case 0:
+      return readBooleanLiteral();
+    case 1:
+      return readNumericLiteral();
+    case 2:
+      return readBigIntLiteral();
+    case 3:
+      return readStringLiteral();
+    case 4:
+      return readTsTemplateLiteral();
+    case 5:
+      return readTsNegativeLiteral();
+    default:
+      throw new Error("Unknown TsLiteral in the transfer buffer");
+  }
+}
+
+export function readTsTemplateLiteral() {
+  const quasis = readList(readTsTemplateElement);
+  const expressions = readList(readExpression);
+  const start = readU32();
+  const end = readU32();
+  return { type: "TemplateLiteral", quasis, expressions, start, end };
+}
+
+export function readTsTemplateElement() {
+  const value = readTsTemplateElementValue();
+  const tail = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TemplateElement", value, tail, start, end };
+}
+
+export function readTsTemplateElementValue() {
+  const raw = readString();
+  const cooked = readU8() === 0 ? null : readString();
+  return { raw, cooked };
+}
+
+export function readTsNegativeLiteral() {
+  const operator = readString();
+  const argument = readExpression();
+  const prefix = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "UnaryExpression", operator, argument, prefix, start, end };
+}
+
+export function readTsTemplateLiteralType() {
+  const quasis = readList(readTsTemplateElement);
+  const types = readList(readTsType);
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTemplateLiteralType", quasis, types, start, end };
+}
+
+export function readTsTypeLiteral() {
+  const members = readList(readTsSignature);
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTypeLiteral", members, start, end };
+}
+
+export function readTsPropertySignature() {
+  const computed = readBool();
+  const optional = readBool();
+  const readonly = readBool();
+  const key = readExpression();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const accessibility = readU8() === 0 ? null : readString();
+  const static_ = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSPropertySignature", computed, optional, readonly, key, typeAnnotation, accessibility, static: static_, start, end };
+}
+
+export function readTsMethodSignature() {
+  const key = readExpression();
+  const computed = readBool();
+  const optional = readBool();
+  const kind = readString();
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const params = readList(readPattern);
+  const returnType = readU8() === 0 ? null : readTsTypeAnnotation();
+  const accessibility = readU8() === 0 ? null : readString();
+  const readonly = readBool();
+  const static_ = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSMethodSignature", key, computed, optional, kind, typeParameters, params, returnType, accessibility, readonly, static: static_, start, end };
+}
+
+export function readTsCallSignatureDeclaration() {
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const params = readList(readPattern);
+  const returnType = readU8() === 0 ? null : readTsTypeAnnotation();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSCallSignatureDeclaration", typeParameters, params, returnType, start, end };
+}
+
+export function readTsConstructSignatureDeclaration() {
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const params = readList(readPattern);
+  const returnType = readU8() === 0 ? null : readTsTypeAnnotation();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSConstructSignatureDeclaration", typeParameters, params, returnType, start, end };
+}
+
+export function readTsIndexSignature() {
+  const parameters = readList(readPattern);
+  const typeAnnotation = readTsTypeAnnotation();
+  const readonly = readBool();
+  const static_ = readBool();
+  const accessibility = readU8() === 0 ? null : readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSIndexSignature", parameters, typeAnnotation, readonly, static: static_, accessibility, start, end };
+}
+
+export function readTsUnionType() {
+  const types = readList(readTsType);
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSUnionType", types, start, end };
+}
+
+export function readTsIntersectionType() {
+  const types = readList(readTsType);
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSIntersectionType", types, start, end };
+}
+
+export function readTsArrayType() {
+  const elementType = readTsType();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSArrayType", elementType, start, end };
+}
+
+export function readTsTupleType() {
+  const elementTypes = readList(readTsType);
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTupleType", elementTypes, start, end };
+}
+
+export function readTsNamedTupleMember() {
+  const label = readPattern();
+  const elementType = readTsType();
+  const optional = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSNamedTupleMember", label, elementType, optional, start, end };
+}
+
+export function readTsOptionalType() {
+  const typeAnnotation = readTsType();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSOptionalType", typeAnnotation, start, end };
+}
+
+export function readTsRestType() {
+  const typeAnnotation = readTsType();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSRestType", typeAnnotation, start, end };
+}
+
+export function readTsFunctionType() {
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const params = readList(readPattern);
+  const returnType = readTsTypeAnnotation();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSFunctionType", typeParameters, params, returnType, start, end };
+}
+
+export function readTsConstructorType() {
+  const abstract = readBool();
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const params = readList(readPattern);
+  const returnType = readTsTypeAnnotation();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSConstructorType", abstract, typeParameters, params, returnType, start, end };
+}
+
+export function readTsConditionalType() {
+  const checkType = readTsType();
+  const extendsType = readTsType();
+  const trueType = readTsType();
+  const falseType = readTsType();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSConditionalType", checkType, extendsType, trueType, falseType, start, end };
+}
+
+export function readTsInferType() {
+  const typeParameter = readTsTypeParameter();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSInferType", typeParameter, start, end };
+}
+
+export function readTsMappedType() {
+  const key = readPattern();
+  const constraint = readTsType();
+  const nameType = readU8() === 0 ? null : readTsType();
+  const typeAnnotation = readU8() === 0 ? null : readTsType();
+  const optional = readString();
+  const readonly = readString();
+  const start = readU32();
+  const end = readU32();
+  const node = { type: "TSMappedType", key, constraint, nameType, typeAnnotation, optional, readonly, start, end };
+  setMappedTypeModifiers(node);
+  return node;
+}
+
+export function readTsIndexedAccessType() {
+  const objectType = readTsType();
+  const indexType = readTsType();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSIndexedAccessType", objectType, indexType, start, end };
+}
+
+export function readTsTypeOperator() {
+  const operator = readString();
+  const typeAnnotation = readTsType();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTypeOperator", operator, typeAnnotation, start, end };
+}
+
+export function readTsTypeQuery() {
+  const exprName = readTsQueryName();
+  const typeArguments = readU8() === 0 ? null : readTsTypeParameterInstantiation();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTypeQuery", exprName, typeArguments, start, end };
+}
+
+export function readTsQueryName() {
+  switch (readU8()) {
+    case 0:
+      return readTsTypeName();
+    case 1:
+      return readTsImportType();
+    default:
+      throw new Error("Unknown TsQueryName in the transfer buffer");
+  }
+}
+
+export function readTsImportType() {
+  const source = readStringLiteral();
+  const options = readU8() === 0 ? null : readTsImportTypeOptions();
+  const qualifier = readU8() === 0 ? null : readTsTypeName();
+  const typeArguments = readU8() === 0 ? null : readTsTypeParameterInstantiation();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSImportType", source, options, qualifier, typeArguments, start, end };
+}
+
+export function readTsImportTypeOptions() {
+  const properties = readList(readTsImportTypeOption);
+  const start = readU32();
+  const end = readU32();
+  return { type: "ObjectExpression", properties, start, end };
+}
+
+export function readTsImportTypeOption() {
+  const kind = readString();
+  const key = readExpression();
+  const value = readTsImportTypeOptionValue();
+  const method = readBool();
+  const shorthand = readBool();
+  const computed = readBool();
+  const optional = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "Property", kind, key, value, method, shorthand, computed, optional, start, end };
+}
+
+export function readTsImportTypeOptionValue() {
+  switch (readU8()) {
+    case 0:
+      return readTsImportTypeOptions();
+    case 1:
+      return readStringLiteral();
+    default:
+      throw new Error("Unknown TsImportTypeOptionValue in the transfer buffer");
+  }
+}
+
+export function readTsTypePredicate() {
+  const parameterName = readTsPredicateName();
+  const asserts = readBool();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTypePredicate", parameterName, asserts, typeAnnotation, start, end };
+}
+
+export function readTsPredicateName() {
+  switch (readU8()) {
+    case 0:
+      return readIdentifier();
+    case 1:
+      return readTsThisType();
+    default:
+      throw new Error("Unknown TsPredicateName in the transfer buffer");
+  }
+}
+
+export function readTsParenthesizedType() {
+  const typeAnnotation = readTsType();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSParenthesizedType", typeAnnotation, start, end };
+}
+
+export function readTsAsExpression() {
+  const expression = readExpression();
+  const typeAnnotation = readTsType();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSAsExpression", expression, typeAnnotation, start, end };
+}
+
+export function readTsSatisfiesExpression() {
+  const expression = readExpression();
+  const typeAnnotation = readTsType();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSSatisfiesExpression", expression, typeAnnotation, start, end };
+}
+
+export function readTsNonNullExpression() {
+  const expression = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSNonNullExpression", expression, start, end };
+}
+
+export function readTsTypeAssertion() {
+  const typeAnnotation = readTsType();
+  const expression = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTypeAssertion", typeAnnotation, expression, start, end };
+}
+
+export function readTsInstantiationExpression() {
+  const expression = readExpression();
+  const typeArguments = readTsTypeParameterInstantiation();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSInstantiationExpression", expression, typeArguments, start, end };
 }
 
 export function readUnconverted() {

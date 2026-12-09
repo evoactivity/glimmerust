@@ -265,6 +265,12 @@ impl RecoverSlot for TsType {
     }
 }
 
+impl RecoverSlot for TsTypeName {
+    fn recover(recovery: Recovery, span: Span, _templates: Vec<GlimmerTemplate>) -> Self {
+        TsTypeName::Recovered(Box::new(make_identifier(recovery, span)))
+    }
+}
+
 impl RecoverSlot for TsSignature {
     fn recover(recovery: Recovery, span: Span, _templates: Vec<GlimmerTemplate>) -> Self {
         TsSignature::Recovered(Box::new(RecoveredTsSignature {

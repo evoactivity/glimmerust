@@ -5,6 +5,11 @@ use super::{
     RecoveredIdentifier, RecoveredSequence, RecoveredSpread, RegExpLiteral, StringLiteral,
     Unconverted,
 };
+// The TS types family's expressions.
+use super::{
+    TsAsExpression, TsInstantiationExpression, TsNonNullExpression, TsSatisfiesExpression,
+    TsTypeAssertion,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Expression {
@@ -21,6 +26,11 @@ pub enum Expression {
     // Functions family: add variants here.
     // Classes family: add variants here.
     // TS types family: add variants here.
+    TsAs(Box<TsAsExpression>),
+    TsSatisfies(Box<TsSatisfiesExpression>),
+    TsNonNull(Box<TsNonNullExpression>),
+    TsTypeAssertion(Box<TsTypeAssertion>),
+    TsInstantiation(Box<TsInstantiationExpression>),
     Recovered(Box<RecoveredIdentifier>),
     RecoveredSequence(Box<RecoveredSequence>),
     Unconverted(Box<Unconverted>),
