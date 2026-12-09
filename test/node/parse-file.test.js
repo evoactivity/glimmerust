@@ -206,6 +206,18 @@ describe("parseFile", function () {
     expect(body[1].expression.bigint).to.equal("16");
   });
 
+  it("lists comments with offsets in UTF-16 code units", function () {
+    const source =
+      "#!/usr/bin/env node\nx; // 😀\n/* é */ <template>{{! a }}</template>";
+    expect(parseFile(source, { filename: "a.gjs" }).comments).to.deep.equal([
+      { type: "Line", value: "/usr/bin/env node", start: 0, end: 19 },
+      { type: "Line", value: " 😀", start: 23, end: 28 },
+      { type: "Block", value: " é ", start: 29, end: 36 },
+    ]);
+    // oxc-parser does not list the hashbang in TypeScript.
+    expect(parseFile(source, { filename: "a.gts" }).comments).to.have.length(2);
+  });
+
   it("converts statements and module declarations", function () {
     const source =
       "export * as a from 'b';\nexport = c;\nfor (const d of e) { if (d) break; }";

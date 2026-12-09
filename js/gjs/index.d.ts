@@ -67,11 +67,26 @@ export interface TemplateError {
   loc?: { start: Position; end: Position };
 }
 
+/**
+ * A comment in the JavaScript or TypeScript, as oxc-parser gives it. The
+ * value is the text after `//` or between `/*` and `*\/`. Comments in
+ * templates are part of the template's tree instead.
+ */
+export interface Comment {
+  type: "Line" | "Block";
+  value: string;
+  start: number;
+  end: number;
+}
+
 export interface File {
   type: "File";
   program: Node;
-  /** Always empty for now. */
-  comments: Node[];
+  /**
+   * Every comment outside the templates, in source order. In a gjs file the
+   * hashbang is the first, as a `Line` comment, as oxc-parser gives it.
+   */
+  comments: Comment[];
   errors: JsSyntaxError[];
   templateErrors: TemplateError[];
   start: number;
