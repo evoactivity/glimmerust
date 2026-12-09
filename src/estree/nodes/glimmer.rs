@@ -118,7 +118,14 @@ pub struct GlimmerElementModifierStatement {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(any(), transfer(type_name = "GlimmerCommentStatement", parent_links))]
+#[cfg_attr(
+    any(),
+    transfer(
+        type_name = "GlimmerCommentStatement",
+        parent_links,
+        js_hook = "addTemplateComment"
+    )
+)]
 pub struct GlimmerCommentStatement {
     pub value: Text,
     pub span: GlimmerSpan,
@@ -127,7 +134,11 @@ pub struct GlimmerCommentStatement {
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(
     any(),
-    transfer(type_name = "GlimmerMustacheCommentStatement", parent_links)
+    transfer(
+        type_name = "GlimmerMustacheCommentStatement",
+        parent_links,
+        js_hook = "addTemplateComment"
+    )
 )]
 pub struct GlimmerMustacheCommentStatement {
     pub value: Text,

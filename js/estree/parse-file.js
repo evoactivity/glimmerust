@@ -15,9 +15,18 @@ import {
 } from "../wasm.js";
 import generatedGlimmerVisitorKeys from "./glimmer-visitor-keys.js";
 import { readComment, readProgram } from "./read-nodes.js";
-import { finishFile, getTemplates, startFile } from "./reader.js";
+import {
+  finishFile,
+  getTemplateComments,
+  getTemplates,
+  startFile,
+} from "./reader.js";
 import { readTokens } from "./tokens.js";
 import generatedVisitorKeys from "./visitor-keys.js";
+
+// The first byte of the transfer, as in src/transfer/estree.rs.
+const TYPESCRIPT = 1;
+const HBS = 2;
 
 /**
  * The child keys of each Glimmer node type, as ember-estree gives them,
@@ -59,7 +68,7 @@ export function parseFile(source, options) {
   }
   const withTokens = options?.tokens === true;
   const address = parseFileInWasm(source, options?.filename, withTokens);
-  let typescript;
+  let kind;
   let program;
   let comments;
   let errors;
@@ -67,11 +76,15 @@ export function parseFile(source, options) {
   let tokens = null;
   try {
     startReading(memory.buffer, address, { source });
-    // The first byte says whether Rust read the file as TypeScript.
-    typescript = readU8() === 1;
-    startFile(typescript, withTokens);
+    // The first byte says whether Rust read the file as JavaScript,
+    // TypeScript or an hbs template.
+    kind = readU8();
+    startFile(kind === TYPESCRIPT, withTokens, kind === HBS);
     program = readProgram();
     comments = readList(readComment);
+    // The comments of an hbs file are the Glimmer comment nodes, as
+    // ember-estree's `templateOnly` gives them, in source order.
+    if (kind === HBS) comments = getTemplateComments();
     errors = readList(readSyntaxError);
     templates = getTemplates();
     if (readU8() === 1) tokens = readTokens(source, templates);

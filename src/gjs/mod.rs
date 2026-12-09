@@ -1,6 +1,7 @@
 //! Parses a whole gjs or gts file: the JavaScript or TypeScript with the
 //! Biome fork, which reads each `<template>` tag as a `JsGlimmerTemplate`
-//! node, and the content of each tag with the Glimmer parser.
+//! node, and the content of each tag with the Glimmer parser. An hbs file is
+//! one template, parsed with the Glimmer parser only.
 //!
 //! Offsets here are UTF-8 byte offsets into the file, as Biome gives them.
 //! [FileOffsets] converts them for JavaScript.
@@ -18,15 +19,17 @@ use crate::source::SourceSpan;
 
 pub use offsets::FileOffsets;
 
-/// The language of the JavaScript around the templates.
+/// The language of the JavaScript around the templates, or `Hbs` for a
+/// file that is one template.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
     Gjs,
     Gts,
+    Hbs,
 }
 
 /// The extensions that [FileKind::for_filename] accepts, and their kinds.
-const EXTENSIONS: [(&str, FileKind); 8] = [
+const EXTENSIONS: [(&str, FileKind); 9] = [
     (".gjs", FileKind::Gjs),
     (".js", FileKind::Gjs),
     (".mjs", FileKind::Gjs),
@@ -35,6 +38,7 @@ const EXTENSIONS: [(&str, FileKind); 8] = [
     (".ts", FileKind::Gts),
     (".mts", FileKind::Gts),
     (".cts", FileKind::Gts),
+    (".hbs", FileKind::Hbs),
 ];
 
 /// A file name that is missing, or whose extension says neither JavaScript
@@ -48,8 +52,8 @@ impl std::fmt::Display for UnsupportedFilename {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
-            "Expected a filename that ends in .gjs, .js, .mjs or .cjs (JavaScript) \
-             or .gts, .ts, .mts or .cts (TypeScript), "
+            "Expected a filename that ends in .gjs, .js, .mjs or .cjs (JavaScript), \
+             .gts, .ts, .mts or .cts (TypeScript) or .hbs (a template), "
         )?;
         match &self.filename {
             Some(filename) => write!(formatter, "got {filename:?}"),
@@ -60,8 +64,9 @@ impl std::fmt::Display for UnsupportedFilename {
 
 impl FileKind {
     /// The kind for a file name, from its extension. Names that end in
-    /// `.gjs`, `.js`, `.mjs` or `.cjs` are gjs, and names that end in `.gts`,
-    /// `.ts`, `.mts` or `.cts` are gts. Any other name, or none, is an error.
+    /// `.gjs`, `.js`, `.mjs` or `.cjs` are gjs, names that end in `.gts`,
+    /// `.ts`, `.mts` or `.cts` are gts, and names that end in `.hbs` are hbs.
+    /// Any other name, or none, is an error.
     pub fn for_filename(filename: Option<&str>) -> Result<FileKind, UnsupportedFilename> {
         let kind = filename.and_then(|filename| {
             EXTENSIONS
@@ -76,7 +81,7 @@ impl FileKind {
 
     fn file_source(self) -> JsFileSource {
         match self {
-            FileKind::Gjs => JsFileSource::js_module(),
+            FileKind::Gjs | FileKind::Hbs => JsFileSource::js_module(),
             FileKind::Gts => JsFileSource::ts(),
         }
         .with_glimmer_templates(true)
@@ -116,8 +121,10 @@ pub struct JsSyntaxError {
 
 pub struct ParsedFile {
     pub kind: FileKind,
+    /// Biome's tree. For an hbs file, the tree of an empty module.
     pub root: AnyJsRoot,
-    /// Every tag, in source order.
+    /// Every tag, in source order. An hbs file has one, which covers the
+    /// whole file and has no tags around its content.
     pub tags: Vec<TemplateTag>,
     /// The tree of each tag's content, in the order of `tags`. They are
     /// parsed with recovery, so each has its errors.
@@ -133,12 +140,17 @@ impl ParsedFile {
 }
 
 /// Parses the file once with Biome, and the content of each tag with the
-/// Glimmer parser in codemod mode with recovery, as ember-estree does.
+/// Glimmer parser in codemod mode with recovery, as ember-estree does. An
+/// hbs file is not given to Biome, and its whole source is one template.
 pub fn parse_file(source: &str, kind: FileKind) -> ParsedFile {
-    let parsed = parse_js(source, kind);
+    let parsed = parse_js(if kind == FileKind::Hbs { "" } else { source }, kind);
     let errors = collect_errors(&parsed);
     let root = parsed.tree();
-    let tags = find_tags(&root);
+    let tags = if kind == FileKind::Hbs {
+        vec![make_whole_file_tag(source)]
+    } else {
+        find_tags(&root)
+    };
     let options = PreprocessOptions {
         mode: Mode::Codemod,
         recover: true,
@@ -166,10 +178,26 @@ pub fn parse_file(source: &str, kind: FileKind) -> ParsedFile {
     }
 }
 
-/// Finds the tags without parsing their content.
+/// Finds the tags without parsing their content. An hbs file has the one
+/// tag that covers the whole file.
 pub fn find_template_tags(source: &str, kind: FileKind) -> (Vec<TemplateTag>, Vec<JsSyntaxError>) {
+    if kind == FileKind::Hbs {
+        return (vec![make_whole_file_tag(source)], Vec::new());
+    }
     let parsed = parse_js(source, kind);
     (find_tags(&parsed.tree()), collect_errors(&parsed))
+}
+
+/// The tag of an hbs file, whose content is the whole file.
+fn make_whole_file_tag(source: &str) -> TemplateTag {
+    TemplateTag {
+        kind: TagKind::Expression,
+        start: 0,
+        end: source.len(),
+        content_start: 0,
+        content_end: source.len(),
+        closed: true,
+    }
 }
 
 fn collect_errors(parsed: &Parse<AnyJsRoot>) -> Vec<JsSyntaxError> {

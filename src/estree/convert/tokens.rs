@@ -12,6 +12,7 @@ use biome_rowan::AstNode;
 use super::glimmer::TemplateMarks;
 use super::Converter;
 use crate::estree::values::Span;
+use crate::gjs::FileKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenKind {
@@ -70,6 +71,9 @@ pub struct FileTokens {
 
 impl Converter<'_> {
     pub(super) fn convert_tokens(&self, root: &AnyJsRoot) -> FileTokens {
+        if self.file.kind == FileKind::Hbs {
+            return self.convert_template_file_tokens();
+        }
         let mut builder = TokenBuilder {
             file: FileTokens {
                 tokens: Vec::with_capacity(self.source.len() / 3),
@@ -125,6 +129,22 @@ impl Converter<'_> {
         }
         builder.finish_template_piece();
         builder.file
+    }
+
+    /// The tokens of an hbs file: those of its one template, with no tags
+    /// around them, as ember-estree's `templateOnly` gives them.
+    fn convert_template_file_tokens(&self) -> FileTokens {
+        let mut tokens = Vec::with_capacity(self.source.len() / 2);
+        push_content_tokens(self.source, 0, self.collect_template_marks(0), &mut tokens);
+        let end = tokens.len();
+        FileTokens {
+            tokens,
+            templates: vec![TemplateTokens {
+                start: 0,
+                first: 0,
+                end,
+            }],
+        }
     }
 
     /// Pushes the tokens of `self.file.tags[index]`.
@@ -510,6 +530,35 @@ mod tests {
                 start: 4,
                 first: 2,
                 end: 21
+            }]
+        );
+    }
+
+    #[test]
+    fn gives_an_hbs_file_its_template_tokens_without_tags() {
+        use TokenKind::*;
+        let source = "<b>{{! c }}x</b>";
+        assert_eq!(
+            get_tokens(source, FileKind::Hbs),
+            [
+                (TemplatePunctuator, "<"),
+                (TemplateWord, "b"),
+                (TemplatePunctuator, ">"),
+                (TemplateComment, "{{! c }}"),
+                (TemplateText, "x"),
+                (TemplatePunctuator, "<"),
+                (TemplatePunctuator, "/"),
+                (TemplateWord, "b"),
+                (TemplatePunctuator, ">"),
+            ]
+        );
+        let file = parse_file(source, FileKind::Hbs);
+        assert_eq!(
+            convert_tokens(&file, source).templates,
+            [TemplateTokens {
+                start: 0,
+                first: 0,
+                end: 9
             }]
         );
     }

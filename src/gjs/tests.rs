@@ -82,6 +82,24 @@ fn chooses_the_kind_from_the_file_name() {
             "{name}"
         );
     }
+    assert_eq!(FileKind::for_filename(Some("a/b.hbs")), Ok(FileKind::Hbs));
+}
+
+#[test]
+fn parses_an_hbs_file_as_one_template() {
+    let source = "<p>{{a}}</p>\nconst x = 1;";
+    let parsed = parse_file(source, FileKind::Hbs);
+    assert!(parsed.errors.is_empty());
+    assert_eq!(parsed.tags.len(), 1);
+    assert_eq!(
+        (parsed.tags[0].start, parsed.tags[0].end),
+        (0, source.len())
+    );
+    assert_eq!(
+        (parsed.tags[0].content_start, parsed.tags[0].content_end),
+        (0, source.len())
+    );
+    assert_eq!(parsed.templates[0].body.len(), 2);
 }
 
 #[test]
@@ -92,6 +110,7 @@ fn rejects_other_and_missing_file_names() {
         let message = error.to_string();
         assert!(message.contains(".gjs, .js, .mjs or .cjs"), "{message}");
         assert!(message.contains(".gts, .ts, .mts or .cts"), "{message}");
+        assert!(message.contains(".hbs"), "{message}");
         assert!(message.ends_with(&format!("got {name:?}")), "{message}");
     }
     let error = FileKind::for_filename(None).unwrap_err();

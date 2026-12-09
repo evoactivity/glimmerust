@@ -32,7 +32,7 @@ impl Converter<'_> {
     }
 
     /// The template of `self.file.tags[index]`.
-    fn convert_tag(&self, index: usize) -> GlimmerTemplate {
+    pub(super) fn convert_tag(&self, index: usize) -> GlimmerTemplate {
         let tag = &self.file.tags[index];
         self.make_template_converter(index)
             .convert(&self.file.templates[index], Span::new(tag.start, tag.end))

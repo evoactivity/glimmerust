@@ -23,14 +23,19 @@ let templates = [];
 // A text node of a template is one of its tokens.
 let textNodesByStart = null;
 
+// The Glimmer comment nodes read, in an hbs file.
+let templateComments = null;
+
 /**
  * Starts reading a file. The templates read are collected until the end,
- * and the text nodes too when `withTokens` is true.
+ * the text nodes too when `withTokens` is true, and the Glimmer comments
+ * when `withComments` is true.
  */
-export function startFile(typescript, withTokens) {
+export function startFile(typescript, withTokens, withComments) {
   isTs = typescript;
   templates = [];
   textNodesByStart = withTokens ? new Map() : null;
+  templateComments = withComments ? [] : null;
 }
 
 /** The templates read since `startFile`, in the order read. */
@@ -43,11 +48,25 @@ export function finishFile() {
   const read = templates;
   templates = [];
   textNodesByStart = null;
+  templateComments = null;
   return read;
 }
 
 export function addTemplate(template) {
   templates.push(template);
+}
+
+export function addTemplateComment(node) {
+  if (templateComments !== null) templateComments.push(node);
+}
+
+/**
+ * The Glimmer comments read since `startFile`, in source order. They are
+ * read in tree order, where an element's own comments come after its
+ * children.
+ */
+export function getTemplateComments() {
+  return templateComments.sort((a, b) => a.start - b.start);
 }
 
 export function addTextNode(node) {

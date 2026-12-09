@@ -47,6 +47,11 @@ recovery. Neither function throws on a syntax error.
   `estree/read-nodes.js` reads it into plain objects. Nodes that are not
   converted yet have the type `Unconverted`, with their Biome syntax kind in
   `biomeKind`.
+- `parseFile(source, { filename: "x.hbs" })` reads the whole file as one
+  template, without Biome, and gives a program whose body is that one
+  `GlimmerTemplate`, as ember-estree's `templateOnly` gives it. `comments`
+  is the template's comment nodes. `findTemplateTags` throws a TypeError for
+  an `.hbs` name.
 - `parseFile(source, { filename, tokens: true })` also gives
   `program.tokens`, the token list that ESLint reads: typescript-estree's
   tokens outside the templates and ember-estree's tokens for each template.

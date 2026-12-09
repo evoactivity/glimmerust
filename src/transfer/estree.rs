@@ -11,8 +11,8 @@
 //!   count from 1 and columns from 0, in UTF-16 code units.
 //! - A `StripCode` is one byte, as strip flags are.
 //!
-//! The result is one byte that is 1 for a TypeScript file and 0 for a
-//! JavaScript one, then the `Program`, then the list of `Comment`s, then the
+//! The result is one byte that is 0 for a JavaScript file, 1 for a
+//! TypeScript one and 2 for an hbs one, then the `Program`, then the list of `Comment`s, then the
 //! JavaScript syntax errors, each a message and a `Span`, then a byte that
 //! is 1 when the tokens follow, as `tokens.rs` writes them, or 0.
 
@@ -61,7 +61,11 @@ pub fn encode_file(
     source: &str,
 ) -> Vec<u8> {
     let mut writer = Writer::new(source);
-    writer.write_u8(u8::from(kind == FileKind::Gts));
+    writer.write_u8(match kind {
+        FileKind::Gjs => 0,
+        FileKind::Gts => 1,
+        FileKind::Hbs => 2,
+    });
     write_program(&mut writer, &file.program);
     writer.write_length(file.comments.len());
     for comment in &file.comments {

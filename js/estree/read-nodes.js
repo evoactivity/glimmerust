@@ -3,6 +3,7 @@
 
 import {
   addTemplate,
+  addTemplateComment,
   addTextNode,
   createRegExp,
   isTs,
@@ -839,7 +840,9 @@ export function readGlimmerCommentStatement() {
   const start = readU32();
   const end = readU32();
   const loc = readLoc();
-  return { type: "GlimmerCommentStatement", value, loc, range: [start, end], start, end };
+  const node = { type: "GlimmerCommentStatement", value, loc, range: [start, end], start, end };
+  addTemplateComment(node);
+  return node;
 }
 
 export function readGlimmerMustacheCommentStatement() {
@@ -848,7 +851,9 @@ export function readGlimmerMustacheCommentStatement() {
   const start = readU32();
   const end = readU32();
   const loc = readLoc();
-  return { type: "GlimmerMustacheCommentStatement", value, longForm, loc, range: [start, end], start, end };
+  const node = { type: "GlimmerMustacheCommentStatement", value, longForm, loc, range: [start, end], start, end };
+  addTemplateComment(node);
+  return node;
 }
 
 export function readGlimmerElementNode() {

@@ -237,7 +237,7 @@ describe("parseFile", function () {
   it("throws a TypeError for a missing or unsupported file name", function () {
     expect(() => parseFile("x;", { filename: "image.jpg" })).to.throw(
       TypeError,
-      'Expected a filename that ends in .gjs, .js, .mjs or .cjs (JavaScript) or .gts, .ts, .mts or .cts (TypeScript), got "image.jpg"',
+      'Expected a filename that ends in .gjs, .js, .mjs or .cjs (JavaScript), .gts, .ts, .mts or .cts (TypeScript) or .hbs (a template), got "image.jpg"',
     );
     expect(() => parseFile("x;", { filename: "Makefile" })).to.throw(
       TypeError,

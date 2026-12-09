@@ -29,8 +29,10 @@ export interface JsSyntaxError {
 export interface FileOptions {
   /**
    * Decides the language. Names that end in `.gjs`, `.js`, `.mjs` or `.cjs`
-   * are JavaScript, and names that end in `.gts`, `.ts`, `.mts` or `.cts`
-   * are TypeScript. Any other name throws a `TypeError`.
+   * are JavaScript, names that end in `.gts`, `.ts`, `.mts` or `.cts` are
+   * TypeScript, and names that end in `.hbs` are one template. Any other
+   * name throws a `TypeError`. `findTemplateTags` also throws one for an
+   * `.hbs` name, as an hbs file has no tags.
    */
   filename: string;
 }
@@ -145,9 +147,12 @@ export interface File {
   program: Program;
   /**
    * Every comment outside the templates, in source order. In a gjs file the
-   * hashbang is the first, as a `Line` comment, as oxc-parser gives it.
+   * hashbang is the first, as a `Line` comment, as oxc-parser gives it. In
+   * an hbs file, the template's `GlimmerCommentStatement` and
+   * `GlimmerMustacheCommentStatement` nodes, in source order, as
+   * ember-estree's `templateOnly` gives them.
    */
-  comments: Comment[];
+  comments: Array<Comment | Node>;
   errors: JsSyntaxError[];
   templateErrors: TemplateError[];
   start: number;
@@ -163,6 +168,10 @@ export interface File {
  * syntax error, but throws a `TypeError` when `options.filename` is missing
  * or has an unsupported extension. A node that stands in for a part of the code that could not
  * be parsed has `recovered: "missing"` or `recovered: "bogus"`.
+ *
+ * An `.hbs` file is one template, which is not read as JavaScript: the
+ * program's `body` is its `GlimmerTemplate`, in the shape ember-estree's
+ * `templateOnly` gives, whose range is the whole file, and `errors` is empty.
  */
 export function parseFile(source: string, options: ParseFileOptions): File;
 

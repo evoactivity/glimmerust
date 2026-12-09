@@ -97,10 +97,16 @@ pub fn find_repairs_js(template: &JsString) -> Result<Array, JsValue> {
 /// file's other syntax errors, as `{ message, start, end }` in UTF-16 code
 /// units. `filename` decides between JavaScript and TypeScript, as
 /// [FileKind::for_filename] says. A missing or unsupported name throws a
-/// `TypeError`.
+/// `TypeError`, and so does an `.hbs` name, as an hbs file has no tags.
 #[wasm_bindgen(js_name = findTemplateTags)]
 pub fn find_template_tags_js(source: &JsString, filename: &JsValue) -> Result<Object, JsValue> {
     let kind = get_file_kind(filename)?;
+    if kind == FileKind::Hbs {
+        return Err(js_type_error(
+            "findTemplateTags reads gjs and gts files. An .hbs file is one template \
+             with no <template> tags; parse it with parseFile instead.",
+        ));
+    }
     let source = String::from(source);
     let (tags, errors) = find_template_tags(&source, kind);
     let offsets = FileOffsets::new(&source);
@@ -206,9 +212,9 @@ pub fn parse_template(source: &JsString, options: &JsValue) -> Result<u32, JsVal
 /// memory, as `src/transfer/estree.rs` describes. Returns the address of
 /// the buffer, which JavaScript frees with `freeTransferBuffer`.
 ///
-/// `filename` decides between JavaScript and TypeScript, as
-/// [FileKind::for_filename] says, and the buffer starts with the choice. A
-/// missing or unsupported name throws a `TypeError`. With `tokens`, the
+/// `filename` decides between JavaScript, TypeScript and an hbs template,
+/// as [FileKind::for_filename] says, and the buffer starts with the choice.
+/// A missing or unsupported name throws a `TypeError`. With `tokens`, the
 /// buffer ends with the tokens of the whole file.
 #[wasm_bindgen(js_name = parseFile)]
 pub fn parse_file_js(source: &JsString, filename: &JsValue, tokens: bool) -> Result<u32, JsValue> {

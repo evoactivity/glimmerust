@@ -94,8 +94,15 @@ describe("findTemplateTags", function () {
     ]) {
       expect(() => findTemplateTags(source, options)).to.throw(
         TypeError,
-        /\.gjs, \.js, \.mjs or \.cjs \(JavaScript\) or \.gts, \.ts, \.mts or \.cts \(TypeScript\)/,
+        /\.gjs, \.js, \.mjs or \.cjs \(JavaScript\), \.gts, \.ts, \.mts or \.cts \(TypeScript\) or \.hbs \(a template\)/,
       );
     }
+  });
+
+  it("throws a TypeError for an hbs file, which has no tags", function () {
+    expect(() => findTemplateTags("{{x}}", { filename: "a.hbs" })).to.throw(
+      TypeError,
+      "An .hbs file is one template with no <template> tags",
+    );
   });
 });

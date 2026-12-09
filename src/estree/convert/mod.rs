@@ -75,6 +75,16 @@ pub(super) struct Converter<'a> {
 impl Converter<'_> {
     fn convert_root(&self, root: &AnyJsRoot) -> Program {
         let file_end = self.source.len();
+        if self.file.kind == FileKind::Hbs {
+            // The whole file is one template, as ember-estree's
+            // `templateOnly` gives it.
+            return Program {
+                body: vec![Statement::GlimmerTemplate(Box::new(self.convert_tag(0)))],
+                source_type: Text::Owned("module".into()),
+                hashbang: None,
+                span: Span::new(0, file_end),
+            };
+        }
         let (hashbang, mut body) = match root {
             AnyJsRoot::JsModule(module) => (
                 module

@@ -190,3 +190,20 @@ fn decodes_literals() {
     assert!(matches!(expressions[4], Expression::Null(_)));
     assert!(matches!(expressions[5], Expression::Boolean(literal) if literal.value));
 }
+
+#[test]
+fn gives_an_hbs_file_one_template_over_the_whole_file() {
+    let source = "  <p>{{a}}</p>\nconst x = 1;\n";
+    let program = convert(source, FileKind::Hbs);
+    assert_eq!(program.span, Span::new(0, source.len()));
+    let [Statement::GlimmerTemplate(template)] = &program.body[..] else {
+        panic!("expected one template");
+    };
+    assert_eq!(template.span.0, Span::new(0, source.len()));
+    assert_eq!(get_text(source, &template.contents), source);
+    // The whitespace before the element is left out, as in any template.
+    assert_eq!(template.body.len(), 2);
+    assert!(convert_file(&parse_file(source, FileKind::Hbs), source)
+        .comments
+        .is_empty());
+}
