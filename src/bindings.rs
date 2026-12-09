@@ -1,10 +1,12 @@
 //! JavaScript bindings, built with wasm-pack.
 
+use std::cell::RefCell;
+
 use js_sys::{Array, JsString, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
 use crate::parser::{preprocess, Mode, PreprocessOptions};
-use crate::transfer::{encode_error, encode_template};
+use crate::transfer::encode_result;
 use crate::{find_repairs, scan_content};
 
 #[wasm_bindgen]
@@ -84,13 +86,19 @@ pub fn find_repairs_js(template: &JsString) -> Result<Array, JsValue> {
     Ok(result)
 }
 
-/// Parses a template into the format that `js/parse.js` reads, which is
-/// JSON of `[0, template]`, or `[1, error]` when parsing fails. See
-/// [crate::transfer] for the format.
+thread_local! {
+    /// The transfer buffers that JavaScript has not freed yet.
+    static TRANSFER_BUFFERS: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Parses a template and writes the tree, or the error that stopped parsing,
+/// into a buffer in the WebAssembly memory, as [crate::transfer] describes.
+/// Returns the address of the buffer. JavaScript reads it in place, then
+/// passes the address to `freeTransferBuffer`.
 ///
 /// `options` is `{ mode, moduleName, locals, ignoreStandalone, recover }`.
 #[wasm_bindgen(js_name = parseTemplate)]
-pub fn parse_template(source: &JsString, options: &JsValue) -> Result<String, JsValue> {
+pub fn parse_template(source: &JsString, options: &JsValue) -> Result<u32, JsValue> {
     let source = String::from(source);
     let get = |key: &str| Reflect::get(options, &key.into());
     let mut preprocess_options = PreprocessOptions {
@@ -110,10 +118,32 @@ pub fn parse_template(source: &JsString, options: &JsValue) -> Result<String, Js
             .filter_map(|local| local.as_string())
             .collect();
     }
-    Ok(match preprocess(&source, &preprocess_options) {
-        Ok(template) => format!("[0,{}]", encode_template(&template, &source)),
-        Err(error) => format!("[1,{}]", encode_error(&error, &source)),
-    })
+    let buffer = encode_result(&preprocess(&source, &preprocess_options), &source);
+    Ok(store_transfer_buffer(buffer))
+}
+
+/// Keeps a buffer until `freeTransferBuffer` is called, and returns its
+/// address, which is 32 bits in wasm32.
+fn store_transfer_buffer(buffer: Vec<u8>) -> u32 {
+    let address = buffer.as_ptr() as usize as u32;
+    TRANSFER_BUFFERS.with(|buffers| buffers.borrow_mut().push(buffer));
+    address
+}
+
+/// Frees the buffer at `address`, which `parseTemplate` returned.
+#[wasm_bindgen(js_name = freeTransferBuffer)]
+pub fn free_transfer_buffer(address: u32) {
+    TRANSFER_BUFFERS.with(|buffers| {
+        buffers
+            .borrow_mut()
+            .retain(|buffer| buffer.as_ptr() as usize as u32 != address)
+    });
+}
+
+/// The `WebAssembly.Memory` that transfer buffers are written into.
+#[wasm_bindgen(js_name = getMemory)]
+pub fn get_memory() -> JsValue {
+    wasm_bindgen::memory()
 }
 
 fn byte_to_utf16(source: &str, byte: usize) -> usize {
@@ -140,4 +170,26 @@ fn utf16_to_byte(source: &str, index: usize) -> Option<usize> {
         utf16 += c.len_utf16();
     }
     (utf16 == index).then_some(source.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn count_transfer_buffers() -> usize {
+        TRANSFER_BUFFERS.with(|buffers| buffers.borrow().len())
+    }
+
+    #[test]
+    fn frees_a_transfer_buffer_by_its_address() {
+        let first = store_transfer_buffer(vec![1, 2, 3]);
+        let second = store_transfer_buffer(vec![4, 5, 6]);
+        assert_eq!(count_transfer_buffers(), 2);
+        free_transfer_buffer(first);
+        assert_eq!(count_transfer_buffers(), 1);
+        free_transfer_buffer(first);
+        assert_eq!(count_transfer_buffers(), 1);
+        free_transfer_buffer(second);
+        assert_eq!(count_transfer_buffers(), 0);
+    }
 }

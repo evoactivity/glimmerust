@@ -7,8 +7,9 @@ import Walker from "../traversal/walker.js";
 
 import { Source } from "../source/source.js";
 import publicBuilder from "../v1/public-builders.js";
-import { parseTemplate } from "../wasm.js";
-import { Decoder } from "./decode.js";
+import { freeTransferBuffer, memory, parseTemplate } from "../wasm.js";
+import { readTemplate } from "./read-nodes.js";
+import { readParseError, readU8, startReading, stopReading } from "./reader.js";
 
 const syntax = {
   parse: preprocess,
@@ -36,20 +37,27 @@ export function preprocess(input, options = {}) {
     );
   }
 
-  const [failed, data] = JSON.parse(
-    parseTemplate(source.source, {
-      mode,
-      moduleName: source.module,
-      locals: options.locals ?? [],
-      ignoreStandalone: options.parseOptions?.ignoreStandalone ?? false,
-      recover: options.recover ?? false,
-    }),
-  );
-  const decoder = new Decoder(source);
-  if (failed) {
-    throw decoder.error(data);
+  const address = parseTemplate(source.source, {
+    mode,
+    moduleName: source.module,
+    locals: options.locals ?? [],
+    ignoreStandalone: options.parseOptions?.ignoreStandalone ?? false,
+    recover: options.recover ?? false,
+  });
+  let failed;
+  let result;
+  try {
+    startReading(memory.buffer, address, source);
+    failed = readU8() === 1;
+    result = failed ? readParseError() : readTemplate();
+  } finally {
+    stopReading();
+    freeTransferBuffer(address);
   }
-  let template = decoder.template(data);
+  if (failed) {
+    throw result;
+  }
+  let template = result;
 
   if (options.plugins?.ast) {
     for (const transform of options.plugins.ast) {

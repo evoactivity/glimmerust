@@ -1,0 +1,154 @@
+//! Converts between byte offsets, UTF-16 offsets and lines and columns of
+//! the source, for writing spans and finding strings in the source.
+
+use crate::source::{Position, SourceSpan};
+
+/// How far past a string's length to search the span of the node that holds
+/// it. Strings sit near the start of their node, such as a name after `@` or
+/// a comment after `<!--`, so this keeps the search short in large spans,
+/// such as the template's own.
+const SEARCH_SLACK: usize = 64;
+
+pub(super) struct SourceOffsets<'s> {
+    text: &'s str,
+    /// The UTF-16 offset of each byte offset. It is empty for ASCII text,
+    /// where the two are the same.
+    utf16_by_byte: Vec<u32>,
+    /// The byte offset of each UTF-16 offset. It is empty for ASCII text.
+    byte_by_utf16: Vec<u32>,
+    /// The byte offset where each line starts. A line ends at `\n`, or at a
+    /// `\r` that no `\n` follows, as in [crate::source::Source].
+    line_starts: Vec<usize>,
+}
+
+impl<'s> SourceOffsets<'s> {
+    pub(super) fn new(text: &'s str) -> SourceOffsets<'s> {
+        let mut utf16_by_byte = Vec::new();
+        let mut byte_by_utf16 = Vec::new();
+        if !text.is_ascii() {
+            utf16_by_byte.reserve(text.len() + 1);
+            let mut utf16 = 0;
+            for (byte, character) in text.char_indices() {
+                for _ in 0..character.len_utf8() {
+                    utf16_by_byte.push(utf16);
+                }
+                for _ in 0..character.len_utf16() {
+                    byte_by_utf16.push(byte as u32);
+                }
+                utf16 += character.len_utf16() as u32;
+            }
+            utf16_by_byte.push(utf16);
+            byte_by_utf16.push(text.len() as u32);
+        }
+        let bytes = text.as_bytes();
+        let mut line_starts = vec![0];
+        for (index, &byte) in bytes.iter().enumerate() {
+            if byte == b'\n' || (byte == b'\r' && bytes.get(index + 1) != Some(&b'\n')) {
+                line_starts.push(index + 1);
+            }
+        }
+        SourceOffsets {
+            text,
+            utf16_by_byte,
+            byte_by_utf16,
+            line_starts,
+        }
+    }
+
+    /// The UTF-16 offset of a byte offset. Offsets past the end give the end.
+    pub(super) fn get_utf16_offset(&self, byte: usize) -> u32 {
+        if self.utf16_by_byte.is_empty() {
+            return byte.min(self.text.len()) as u32;
+        }
+        self.utf16_by_byte[byte.min(self.text.len())]
+    }
+
+    /// The byte offset where `text` is found in the source, searching from
+    /// the start of `span`.
+    pub(super) fn find_in_span(&self, text: &str, span: &SourceSpan) -> Option<usize> {
+        if text.is_empty() {
+            return None;
+        }
+        let (start, end) = self.get_byte_range(span)?;
+        let mut end = end.min(start + text.len() + SEARCH_SLACK);
+        while !self.text.is_char_boundary(end) {
+            end -= 1;
+        }
+        let window = self.text.get(start..end)?;
+        window.find(text).map(|index| start + index)
+    }
+
+    /// The byte offsets of a span, clamped to the source. A line and column
+    /// that is not in the source may give the wrong offset, so callers must
+    /// check the text they find there.
+    fn get_byte_range(&self, span: &SourceSpan) -> Option<(usize, usize)> {
+        let (start, end) = match span {
+            SourceSpan::Char { start, end } => (*start, *end),
+            SourceSpan::Hbs { start, end } => {
+                (self.get_byte_offset(*start)?, self.get_byte_offset(*end)?)
+            }
+            SourceSpan::Invisible { .. } => return None,
+        };
+        let length = self.text.len();
+        (start <= end).then_some((start.min(length), end.min(length)))
+    }
+
+    fn get_byte_offset(&self, position: Position) -> Option<usize> {
+        let line_start = *self.line_starts.get(position.line.checked_sub(1)?)?;
+        if self.byte_by_utf16.is_empty() {
+            return Some(line_start + position.column);
+        }
+        let utf16 = self.utf16_by_byte[line_start] as usize + position.column;
+        self.byte_by_utf16.get(utf16).map(|&byte| byte as usize)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source::Position;
+
+    fn hbs_span(line: usize, start: usize, end: usize) -> SourceSpan {
+        SourceSpan::Hbs {
+            start: Position {
+                line,
+                column: start,
+            },
+            end: Position { line, column: end },
+        }
+    }
+
+    #[test]
+    fn converts_byte_offsets_to_utf16() {
+        let offsets = SourceOffsets::new("😀<b>");
+        assert_eq!(offsets.get_utf16_offset(4), 2);
+        assert_eq!(offsets.get_utf16_offset(100), 5);
+        assert_eq!(SourceOffsets::new("ab").get_utf16_offset(1), 1);
+    }
+
+    #[test]
+    fn finds_text_in_a_line_and_column_span() {
+        let offsets = SourceOffsets::new("x\r\n😀 name");
+        assert_eq!(offsets.find_in_span("name", &hbs_span(2, 3, 7)), Some(8));
+        assert_eq!(offsets.find_in_span("other", &hbs_span(2, 3, 7)), None);
+        assert_eq!(offsets.find_in_span("name", &hbs_span(9, 0, 1)), None);
+    }
+
+    #[test]
+    fn ends_lines_at_a_lone_carriage_return() {
+        let offsets = SourceOffsets::new("a\rbc");
+        assert_eq!(offsets.find_in_span("c", &hbs_span(2, 1, 2)), Some(3));
+    }
+
+    #[test]
+    fn only_searches_near_the_start_of_the_span() {
+        let source = format!("{}name", " ".repeat(100));
+        let span = SourceSpan::Char {
+            start: 0,
+            end: source.len(),
+        };
+        let offsets = SourceOffsets::new(&source);
+        assert_eq!(offsets.find_in_span("name", &span), None);
+        assert_eq!(offsets.find_in_span(" ", &span), Some(0));
+    }
+}

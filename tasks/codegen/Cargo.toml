@@ -1,0 +1,9 @@
+[package]
+name = "codegen"
+description = "Generates the tree transfer code from the AST types in src/ast/nodes.rs"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+syn = { version = "3", default-features = false, features = ["full", "parsing"] }

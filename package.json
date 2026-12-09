@@ -19,9 +19,11 @@
         "types": "./index.d.cts",
         "default": "./pkg/node.cjs"
       }
-    }
+    },
+    "./syntax": "./js/index.js"
   },
   "files": [
+    "js",
     "pkg/*",
     "pkg/node/*",
     "pkg/standalone/*",
@@ -30,6 +32,7 @@
   ],
   "scripts": {
     "build": "./build.sh",
+    "codegen": "cargo run -p codegen",
     "format": "prettier . --write",
     "lint": "prettier . --check && publint",
     "test": "pnpm test:node && pnpm test:upstream",

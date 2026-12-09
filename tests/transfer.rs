@@ -1,40 +1,114 @@
-//! The JSON that the JavaScript API reads the tree from.
+//! The binary buffer that the JavaScript API reads the tree from.
 
 use glimmerust::parser::{preprocess, PreprocessOptions};
-use glimmerust::transfer::{encode_error, encode_template};
+use glimmerust::transfer::{
+    encode_result, SpanForm, DEFAULT_STRIP_FLAGS, EMPTY_STRIP_FLAGS, SOURCE_SLICE,
+};
 
-fn encode(template: &str, options: &PreprocessOptions) -> String {
-    let ast = preprocess(template, options).expect("the template parses");
-    encode_template(&ast, template)
+fn encode(template: &str, options: &PreprocessOptions) -> Vec<u8> {
+    encode_result(&preprocess(template, options), template)
+}
+
+fn encode_default(template: &str) -> Vec<u8> {
+    encode(template, &PreprocessOptions::default())
+}
+
+/// Reads values from the start of a buffer.
+struct Cursor<'b> {
+    bytes: &'b [u8],
+    position: usize,
+}
+
+impl Cursor<'_> {
+    fn u8(&mut self) -> u8 {
+        self.position += 1;
+        self.bytes[self.position - 1]
+    }
+
+    fn u32(&mut self) -> u32 {
+        let bytes = &self.bytes[self.position..self.position + 4];
+        self.position += 4;
+        u32::from_le_bytes(bytes.try_into().expect("four bytes"))
+    }
+
+    fn string_bytes(&mut self, length: u32) -> String {
+        let end = self.position + length as usize;
+        let text = std::str::from_utf8(&self.bytes[self.position..end]).expect("UTF-8");
+        self.position = end;
+        text.to_owned()
+    }
+}
+
+fn contains(buffer: &[u8], part: &[u8]) -> bool {
+    buffer.windows(part.len()).any(|window| window == part)
+}
+
+fn u32_bytes(values: &[u32]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
 }
 
 #[test]
-fn writes_statements_with_their_type_and_span() {
+fn writes_a_text_node_as_a_slice_of_the_source() {
+    let buffer = encode_default("ab");
+    let mut cursor = Cursor {
+        bytes: &buffer,
+        position: 0,
+    };
+    assert_eq!(cursor.u8(), 0, "a template follows");
+    assert_eq!(cursor.u32(), 1, "the body has one statement");
+    assert_eq!(cursor.u8(), 5, "the statement is a text node");
+    assert_eq!(cursor.u32(), SOURCE_SLICE);
+    assert_eq!((cursor.u32(), cursor.u32()), (0, 2));
+    assert_eq!(cursor.u8(), SpanForm::LinesAndColumns as u8);
     assert_eq!(
-        encode("a{{b}}", &PreprocessOptions::default()),
-        r#"[[[6,"a",[1,0,1,1]],[1,[8,[2,"b",[1,3,1,4]],[],[1,3,1,4]],[],[[],[1,4,1,4]],false,0,[1,1,1,6]]],[],[1,0,1,6],null]"#
+        (cursor.u32(), cursor.u32(), cursor.u32(), cursor.u32()),
+        (1, 0, 1, 2)
     );
+    assert_eq!(cursor.u32(), 0, "there are no block params");
+}
+
+#[test]
+fn writes_strings_that_are_not_in_the_source_as_bytes() {
+    let options = PreprocessOptions {
+        locals: vec!["outside".into()],
+        ..Default::default()
+    };
+    let buffer = encode("x", &options);
+    let mut expected = u32_bytes(&[1, 7]);
+    expected.extend_from_slice(b"outside");
+    assert!(contains(&buffer, &expected), "{buffer:?}");
 }
 
 #[test]
 fn writes_offsets_in_utf16_code_units() {
     // The tag name `b` is at bytes 5 to 6, and code units 3 to 4.
-    let json = encode("😀<b></b>", &PreprocessOptions::default());
-    assert!(json.contains(r#"[2,"b",[3,4]]"#), "{json}");
+    let buffer = encode_default("😀<b></b>");
+    assert!(
+        contains(&buffer, &u32_bytes(&[SOURCE_SLICE, 3, 4])),
+        "{buffer:?}"
+    );
 }
 
 #[test]
 fn writes_raw_block_and_default_inverse_strip_flags() {
-    let raw = encode("{{{{a}}}}x{{{{/a}}}}", &PreprocessOptions::default());
-    assert!(raw.contains("-1,-1,-1,"), "{raw}");
-    let block = encode("{{#a}}x{{/a}}", &PreprocessOptions::default());
-    assert!(block.contains(",null,0,-2,0,"), "{block}");
+    // The inverse is `None`, then the three strip flags follow.
+    let empty = EMPTY_STRIP_FLAGS;
+    let raw = encode_default("{{{{a}}}}x{{{{/a}}}}");
+    assert!(contains(&raw, &[0, empty, empty, empty]), "{raw:?}");
+    let block = encode_default("{{#a}}x{{/a~}}");
+    assert!(
+        contains(&block, &[0, 0, DEFAULT_STRIP_FLAGS, 2]),
+        "{block:?}"
+    );
 }
 
 #[test]
-fn escapes_strings_for_json() {
-    let json = encode("\"\\\t\u{1}", &PreprocessOptions::default());
-    assert!(json.contains(r#""\"\\\t\u0001""#), "{json}");
+fn writes_number_literals_as_f64() {
+    let buffer = encode_default("{{a 1.5}}");
+    assert!(contains(&buffer, &1.5f64.to_le_bytes()), "{buffer:?}");
 }
 
 #[test]
@@ -43,21 +117,29 @@ fn writes_errors_when_recovering() {
         recover: true,
         ..Default::default()
     };
-    let json = encode("<div>", &options);
-    assert!(
-        json.contains(r#"[["syntax","Unclosed element `div`: "#),
-        "{json}"
-    );
-    assert!(json.ends_with(r#""<div>",[1,0,1,5]]]]"#), "{json}");
+    let buffer = encode("<div>", &options);
+    let message = "Unclosed element `div`";
+    let start = buffer
+        .windows(message.len())
+        .position(|window| window == message.as_bytes())
+        .expect("the message is in the buffer");
+    // The `Some` of the errors, their count, the syntax error kind and the
+    // message length come before the message.
+    assert_eq!(buffer[start - 10..start - 4], [1, 1, 0, 0, 0, 0]);
 }
 
 #[test]
-fn writes_a_failure_as_its_kind_and_message() {
-    let template = "{{";
-    let error = preprocess(template, &PreprocessOptions::default()).unwrap_err();
-    let json = encode_error(&error, template);
-    assert!(
-        json.starts_with(r#"["handlebars","Parse error on line 1:"#),
-        "{json}"
-    );
+fn writes_a_failure_as_a_plain_error() {
+    let buffer = encode_default("{{");
+    let mut cursor = Cursor {
+        bytes: &buffer,
+        position: 0,
+    };
+    assert_eq!(cursor.u8(), 1, "an error follows");
+    assert_eq!(cursor.u8(), 1, "the error is a plain error");
+    let length = cursor.u32();
+    assert!(cursor
+        .string_bytes(length)
+        .starts_with("Parse error on line 1:"));
+    assert_eq!(cursor.position, buffer.len());
 }
