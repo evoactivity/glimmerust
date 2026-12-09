@@ -199,6 +199,7 @@ impl TokenizerDelegate for Builder<'_> {
             // text, which may be a character reference such as `&amp;`.
             // Upstream starts it one character before the tokenizer and
             // leaves it empty until a second piece of text extends it.
+            // https://github.com/emberjs/ember.js/issues/21871
             let start = source.offset_for(tokenizer.step_line, tokenizer.step_column);
             // Upstream's start is a line and column before a line break, and
             // a byte offset otherwise. `move_by(0)` gives the byte offset.
