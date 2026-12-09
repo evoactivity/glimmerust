@@ -198,7 +198,10 @@ impl Converter<'_> {
     }
 
     /// A constructor parameter with a modifier, such as `private a`.
-    #[expect(dead_code, reason = "the functions family calls it for constructors")]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the functions family calls it for constructors")
+    )]
     pub(super) fn convert_property_parameter(&self, parameter: &TsPropertyParameter) -> Pattern {
         Pattern::Unconverted(self.unconverted(parameter.syntax()))
     }
