@@ -11,13 +11,14 @@
 //!   count from 1 and columns from 0, in UTF-16 code units.
 //! - A `StripCode` is one byte, as strip flags are.
 //!
-//! The result is the `Program`, then the list of `Comment`s, then the
+//! The result is one byte that is 1 for a TypeScript file and 0 for a
+//! JavaScript one, then the `Program`, then the list of `Comment`s, then the
 //! JavaScript syntax errors, each a message and a `Span`.
 
 use super::write_estree::{write_comment, write_program};
 use super::writer::Writer;
 use crate::estree::{ConvertedFile, GlimmerSpan, Loc, Span, Text};
-use crate::gjs::JsSyntaxError;
+use crate::gjs::{FileKind, JsSyntaxError};
 
 impl Writer<'_> {
     pub(super) fn write_text(&mut self, text: &Text) {
@@ -50,8 +51,14 @@ impl Writer<'_> {
 }
 
 /// Writes a converted file into a new buffer.
-pub fn encode_file(file: &ConvertedFile, errors: &[JsSyntaxError], source: &str) -> Vec<u8> {
+pub fn encode_file(
+    file: &ConvertedFile,
+    kind: FileKind,
+    errors: &[JsSyntaxError],
+    source: &str,
+) -> Vec<u8> {
     let mut writer = Writer::new(source);
+    writer.write_u8(u8::from(kind == FileKind::Gts));
     write_program(&mut writer, &file.program);
     writer.write_length(file.comments.len());
     for comment in &file.comments {

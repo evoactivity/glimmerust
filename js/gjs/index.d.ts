@@ -29,19 +29,22 @@ export interface JsSyntaxError {
 export interface FileOptions {
   /**
    * Decides the language. Names that end in `.gjs`, `.js`, `.mjs` or `.cjs`
-   * are JavaScript, and any other name, or none, is TypeScript.
+   * are JavaScript, and names that end in `.gts`, `.ts`, `.mts` or `.cts`
+   * are TypeScript. Any other name throws a `TypeError`.
    */
-  filename?: string;
+  filename: string;
 }
 
 /**
  * Finds the `<template>` tags of a gjs or gts file with one parse of its
- * JavaScript. It never throws on a syntax error. A tag with no closing tag
- * is left out of `templates`, and its error is in `errors`.
+ * JavaScript. It never throws on a syntax error, but throws a `TypeError`
+ * when `options.filename` is missing or has an unsupported extension. A tag
+ * with no closing tag is left out of `templates`, and its error is in
+ * `errors`.
  */
 export function findTemplateTags(
   source: string,
-  options?: FileOptions,
+  options: FileOptions,
 ): { templates: TemplateTag[]; errors: JsSyntaxError[] };
 
 export interface Position {
@@ -97,11 +100,12 @@ export interface File {
 /**
  * Parses a gjs or gts file into one ESTree tree: the JavaScript in
  * oxc-parser's shape and each template in ember-estree's shape. Nodes that
- * are not converted yet have the type `"Unconverted"`. It never throws on a
- * syntax error. A node that stands in for a part of the code that could not
+ * have no conversion have the type `"Unconverted"`. It never throws on a
+ * syntax error, but throws a `TypeError` when `options.filename` is missing
+ * or has an unsupported extension. A node that stands in for a part of the code that could not
  * be parsed has `recovered: "missing"` or `recovered: "bogus"`.
  */
-export function parseFile(source: string, options?: FileOptions): File;
+export function parseFile(source: string, options: FileOptions): File;
 
 /** The child keys of each Glimmer node type. */
 export const glimmerVisitorKeys: Record<string, string[]>;

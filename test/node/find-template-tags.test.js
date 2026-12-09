@@ -68,14 +68,34 @@ describe("findTemplateTags", function () {
     expect(errors.length).to.be.greaterThan(0);
   });
 
-  it("reads TypeScript unless the file name is JavaScript", function () {
+  it("reads the language from the file name's extension", function () {
     const source = "const a: number = <template>x</template>;";
-    expect(findTemplateTags(source).errors).to.deep.equal([]);
-    expect(
-      findTemplateTags(source, { filename: "a.gts" }).errors,
-    ).to.deep.equal([]);
-    expect(
-      findTemplateTags(source, { filename: "a.gjs" }).errors,
-    ).not.to.deep.equal([]);
+    for (const filename of ["a.gts", "a.ts", "a.mts", "a.cts"]) {
+      expect(
+        findTemplateTags(source, { filename }).errors,
+        filename,
+      ).to.deep.equal([]);
+    }
+    for (const filename of ["a.gjs", "a.js", "a.mjs", "a.cjs"]) {
+      expect(
+        findTemplateTags(source, { filename }).errors,
+        filename,
+      ).not.to.deep.equal([]);
+    }
+  });
+
+  it("throws a TypeError for a missing or unsupported file name", function () {
+    const source = "<template>x</template>";
+    for (const options of [
+      { filename: "image.jpg" },
+      { filename: "Makefile" },
+      {},
+      undefined,
+    ]) {
+      expect(() => findTemplateTags(source, options)).to.throw(
+        TypeError,
+        /\.gjs, \.js, \.mjs or \.cjs \(JavaScript\) or \.gts, \.ts, \.mts or \.cts \(TypeScript\)/,
+      );
+    }
   });
 });

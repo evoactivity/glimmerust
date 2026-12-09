@@ -187,6 +187,40 @@ describe("parseFile", function () {
     expect(file.comments).to.deep.equal([]);
   });
 
+  it("reads the language from the file name's extension", function () {
+    // `x!` is a non-null assertion in TypeScript and an error in JavaScript.
+    const source = "x!;";
+    for (const filename of ["a.gts", "a.ts", "a.mts", "a.cts"]) {
+      const file = parseFile(source, { filename });
+      expect(file.errors, filename).to.deep.equal([]);
+      expect(file.program.body[0].expression.type, filename).to.equal(
+        "TSNonNullExpression",
+      );
+    }
+    for (const filename of ["a.gjs", "a.js", "a.mjs", "a.cjs"]) {
+      const file = parseFile(source, { filename });
+      expect(file.errors, filename).not.to.deep.equal([]);
+      expect(file.program.body[0], filename).not.to.have.property("directive");
+    }
+  });
+
+  it("throws a TypeError for a missing or unsupported file name", function () {
+    expect(() => parseFile("x;", { filename: "image.jpg" })).to.throw(
+      TypeError,
+      'Expected a filename that ends in .gjs, .js, .mjs or .cjs (JavaScript) or .gts, .ts, .mts or .cts (TypeScript), got "image.jpg"',
+    );
+    expect(() => parseFile("x;", { filename: "Makefile" })).to.throw(
+      TypeError,
+      'got "Makefile"',
+    );
+    for (const options of [{}, undefined, { filename: 1 }]) {
+      expect(() => parseFile("x;", options)).to.throw(
+        TypeError,
+        "got no filename",
+      );
+    }
+  });
+
   it("reads a node with no conversion as Unconverted", function () {
     // No gjs or gts input gives one, as JSX cannot be in these files, so the
     // reader gets the record that the writer gives for a JSX element.

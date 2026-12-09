@@ -13,12 +13,14 @@ import { findTemplateTags as findTags } from "../wasm.js";
  * out. `errors` lists every syntax error in the file, including a missing
  * closing tag, as `{ message, start, end }` in UTF-16 code units.
  *
- * `filename` decides the language. Names that end in `.gjs`, `.js`, `.mjs`
- * or `.cjs` are JavaScript, and any other name, or none, is TypeScript.
+ * `options.filename` is required and decides the language. Names that end
+ * in `.gjs`, `.js`, `.mjs` or `.cjs` are JavaScript, and names that end in
+ * `.gts`, `.ts`, `.mts` or `.cts` are TypeScript. Any other name, or none,
+ * throws a TypeError.
  */
-export function findTemplateTags(source, options = {}) {
+export function findTemplateTags(source, options) {
   if (typeof source !== "string") {
     throw new TypeError("findTemplateTags takes the source as a string");
   }
-  return findTags(source, options.filename ?? "");
+  return findTags(source, options?.filename);
 }

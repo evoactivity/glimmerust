@@ -4,6 +4,7 @@ import {
   readList,
   readString,
   readU32,
+  readU8,
   startReading,
   stopReading,
 } from "../parser/reader.js";
@@ -25,34 +26,31 @@ export const glimmerVisitorKeys = {
   GlimmerProgram: ["body", "blockParamNodes"],
 };
 
-/** Whether a file name is TypeScript, as `FileKind::for_filename` decides. */
-function isTypeScript(filename) {
-  return ![".gjs", ".js", ".mjs", ".cjs"].some((extension) =>
-    filename.endsWith(extension),
-  );
-}
-
 /**
  * Parses a gjs or gts file into one ESTree tree, in the shape ember-estree's
  * `toTree` gives: a `File` with the `program`, the JavaScript syntax `errors`
  * and the `templateErrors` of every template. It never throws on a syntax
  * error.
  *
- * `filename` decides the language. Names that end in `.gjs`, `.js`, `.mjs`
- * or `.cjs` are JavaScript, and any other name, or none, is TypeScript.
+ * `options.filename` is required and decides the language. Names that end
+ * in `.gjs`, `.js`, `.mjs` or `.cjs` are JavaScript, and names that end in
+ * `.gts`, `.ts`, `.mts` or `.cts` are TypeScript. Any other name, or none,
+ * throws a TypeError.
  */
-export function parseFile(source, options = {}) {
+export function parseFile(source, options) {
   if (typeof source !== "string") {
     throw new TypeError("parseFile takes the source as a string");
   }
-  const typescript = isTypeScript(options.filename ?? "");
-  const address = parseFileInWasm(source, typescript);
+  const address = parseFileInWasm(source, options?.filename);
+  let typescript;
   let program;
   let comments;
   let errors;
   let templates;
   try {
     startReading(memory.buffer, address, { source });
+    // The first byte says whether Rust read the file as TypeScript.
+    typescript = readU8() === 1;
     startFile(typescript);
     program = readProgram();
     comments = readList(readComment);

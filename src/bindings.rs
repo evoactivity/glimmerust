@@ -96,11 +96,13 @@ pub fn find_repairs_js(template: &JsString) -> Result<Array, JsValue> {
 /// tag are left out, and Biome's error about them is in `errors`, with the
 /// file's other syntax errors, as `{ message, start, end }` in UTF-16 code
 /// units. `filename` decides between JavaScript and TypeScript, as
-/// [FileKind::for_filename] says.
+/// [FileKind::for_filename] says. A missing or unsupported name throws a
+/// `TypeError`.
 #[wasm_bindgen(js_name = findTemplateTags)]
-pub fn find_template_tags_js(source: &JsString, filename: &str) -> Result<Object, JsValue> {
+pub fn find_template_tags_js(source: &JsString, filename: &JsValue) -> Result<Object, JsValue> {
+    let kind = get_file_kind(filename)?;
     let source = String::from(source);
-    let (tags, errors) = find_template_tags(&source, FileKind::for_filename(filename));
+    let (tags, errors) = find_template_tags(&source, kind);
     let offsets = FileOffsets::new(&source);
     let templates = Array::new();
     for tag in tags.iter().filter(|tag| tag.closed) {
@@ -204,18 +206,28 @@ pub fn parse_template(source: &JsString, options: &JsValue) -> Result<u32, JsVal
 /// memory, as `src/transfer/estree.rs` describes. Returns the address of
 /// the buffer, which JavaScript frees with `freeTransferBuffer`.
 ///
-/// `typescript` says whether the file is gts.
+/// `filename` decides between JavaScript and TypeScript, as
+/// [FileKind::for_filename] says, and the buffer starts with the choice. A
+/// missing or unsupported name throws a `TypeError`.
 #[wasm_bindgen(js_name = parseFile)]
-pub fn parse_file_js(source: &JsString, typescript: bool) -> u32 {
+pub fn parse_file_js(source: &JsString, filename: &JsValue) -> Result<u32, JsValue> {
+    let kind = get_file_kind(filename)?;
     let source = String::from(source);
-    let kind = if typescript {
-        FileKind::Gts
-    } else {
-        FileKind::Gjs
-    };
     let file = parse_file(&source, kind);
     let converted = convert_file(&file, &source);
-    store_transfer_buffer(encode_file(&converted, &file.errors, &source))
+    Ok(store_transfer_buffer(encode_file(
+        &converted,
+        kind,
+        &file.errors,
+        &source,
+    )))
+}
+
+/// The kind of file that `filename` names. A value that is not a string
+/// counts as no name.
+fn get_file_kind(filename: &JsValue) -> Result<FileKind, JsValue> {
+    FileKind::for_filename(filename.as_string().as_deref())
+        .map_err(|error| js_type_error(&error.to_string()))
 }
 
 /// Keeps a buffer until `freeTransferBuffer` is called, and returns its

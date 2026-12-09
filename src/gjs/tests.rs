@@ -68,8 +68,32 @@ fn parses_each_template_with_recovery() {
 
 #[test]
 fn chooses_the_kind_from_the_file_name() {
-    assert_eq!(FileKind::for_filename("a/b.gjs"), FileKind::Gjs);
-    assert_eq!(FileKind::for_filename("b.gts"), FileKind::Gts);
-    assert_eq!(FileKind::for_filename("b.ts"), FileKind::Gts);
-    assert_eq!(FileKind::for_filename(""), FileKind::Gts);
+    for name in ["a/b.gjs", "b.js", "b.mjs", "b.cjs"] {
+        assert_eq!(
+            FileKind::for_filename(Some(name)),
+            Ok(FileKind::Gjs),
+            "{name}"
+        );
+    }
+    for name in ["a/b.gts", "b.ts", "b.mts", "b.cts"] {
+        assert_eq!(
+            FileKind::for_filename(Some(name)),
+            Ok(FileKind::Gts),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn rejects_other_and_missing_file_names() {
+    for name in ["image.jpg", "Makefile", ""] {
+        let error = FileKind::for_filename(Some(name)).unwrap_err();
+        assert_eq!(error.filename.as_deref(), Some(name));
+        let message = error.to_string();
+        assert!(message.contains(".gjs, .js, .mjs or .cjs"), "{message}");
+        assert!(message.contains(".gts, .ts, .mts or .cts"), "{message}");
+        assert!(message.ends_with(&format!("got {name:?}")), "{message}");
+    }
+    let error = FileKind::for_filename(None).unwrap_err();
+    assert!(error.to_string().ends_with("got no filename"));
 }

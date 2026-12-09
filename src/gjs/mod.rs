@@ -25,19 +25,53 @@ pub enum FileKind {
     Gts,
 }
 
-impl FileKind {
-    /// The kind for a file name. Names that end in `.gjs`, `.js`, `.mjs` or
-    /// `.cjs` are gjs, and any other name is gts, which is a superset for
-    /// almost every file.
-    pub fn for_filename(filename: &str) -> FileKind {
-        let is_js = [".gjs", ".js", ".mjs", ".cjs"]
-            .iter()
-            .any(|extension| filename.ends_with(extension));
-        if is_js {
-            FileKind::Gjs
-        } else {
-            FileKind::Gts
+/// The extensions that [FileKind::for_filename] accepts, and their kinds.
+const EXTENSIONS: [(&str, FileKind); 8] = [
+    (".gjs", FileKind::Gjs),
+    (".js", FileKind::Gjs),
+    (".mjs", FileKind::Gjs),
+    (".cjs", FileKind::Gjs),
+    (".gts", FileKind::Gts),
+    (".ts", FileKind::Gts),
+    (".mts", FileKind::Gts),
+    (".cts", FileKind::Gts),
+];
+
+/// A file name that is missing, or whose extension says neither JavaScript
+/// nor TypeScript.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnsupportedFilename {
+    pub filename: Option<String>,
+}
+
+impl std::fmt::Display for UnsupportedFilename {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "Expected a filename that ends in .gjs, .js, .mjs or .cjs (JavaScript) \
+             or .gts, .ts, .mts or .cts (TypeScript), "
+        )?;
+        match &self.filename {
+            Some(filename) => write!(formatter, "got {filename:?}"),
+            None => write!(formatter, "got no filename"),
         }
+    }
+}
+
+impl FileKind {
+    /// The kind for a file name, from its extension. Names that end in
+    /// `.gjs`, `.js`, `.mjs` or `.cjs` are gjs, and names that end in `.gts`,
+    /// `.ts`, `.mts` or `.cts` are gts. Any other name, or none, is an error.
+    pub fn for_filename(filename: Option<&str>) -> Result<FileKind, UnsupportedFilename> {
+        let kind = filename.and_then(|filename| {
+            EXTENSIONS
+                .iter()
+                .find(|(extension, _)| filename.ends_with(extension))
+                .map(|(_, kind)| *kind)
+        });
+        kind.ok_or_else(|| UnsupportedFilename {
+            filename: filename.map(String::from),
+        })
     }
 
     fn file_source(self) -> JsFileSource {
