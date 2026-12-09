@@ -1,34 +1,55 @@
 //! Converts Biome's tree of a gjs or gts file into ESTree nodes, with each
 //! template's Glimmer tree in ember-estree's shape.
 //!
-//! Each file here converts one family of Biome nodes. A Biome node with no
-//! conversion yet becomes an [Unconverted] node, and so does a required
-//! child that Biome could not parse.
+//! Each file here converts one family of Biome nodes, and the matching file
+//! of `src/estree/nodes` holds that family's ESTree nodes. A dispatcher,
+//! such as `convert_expression`, has an arm for every Biome kind, which
+//! calls a method in the file of the family that owns the kind. A Biome
+//! node with no conversion yet becomes an [Unconverted] node.
+//!
+//! A required child that Biome could not parse, and a bogus node, become
+//! the stand-ins of `recovery.rs`.
 
 mod classes;
+mod comments;
+mod expressions;
+mod functions;
 mod glimmer;
 mod literals;
 mod modules;
+mod patterns;
+mod recovery;
 mod statements;
+mod ts_declarations;
+mod ts_types;
 
 use biome_js_syntax::{AnyJsExpression, AnyJsRoot, JsSyntaxNode, JsSyntaxToken};
-use biome_rowan::{AstNode, SyntaxResult, TextRange};
+use biome_rowan::{AstNode, AstNodeList, SyntaxResult, TextRange};
 
 use super::nodes::*;
 use super::values::{Span, Text};
 use crate::gjs::{FileKind, ParsedFile};
 
-/// The `biomeKind` of the placeholder for a required child that is missing.
-pub const MISSING_KIND: &str = "MISSING";
+use recovery::RecoverSlot;
 
-/// Converts a parsed file into its ESTree program.
-pub fn convert_file(file: &ParsedFile, source: &str) -> Program {
+/// The ESTree tree of a whole file: the program, and the comments that
+/// `File.comments` lists.
+pub struct ConvertedFile {
+    pub program: Program,
+    pub comments: Vec<Comment>,
+}
+
+/// Converts a parsed file into its ESTree program and comments.
+pub fn convert_file(file: &ParsedFile, source: &str) -> ConvertedFile {
     let converter = Converter {
         file,
         source,
         is_ts: file.kind == FileKind::Gts,
     };
-    converter.convert_root(&file.root)
+    ConvertedFile {
+        program: converter.convert_root(&file.root),
+        comments: converter.convert_comments(&file.root),
+    }
 }
 
 pub(super) struct Converter<'a> {
@@ -56,27 +77,37 @@ impl Converter<'_> {
             ),
             _ => (None, Vec::new()),
         };
+        // The start of the first directive or statement in Biome's tree.
+        let mut first_start = match root {
+            AnyJsRoot::JsModule(module) => module.directives().syntax().first_token(),
+            AnyJsRoot::JsScript(script) => script.directives().syntax().first_token(),
+            _ => None,
+        }
+        .map(|token| self.token_span(&token).start as usize);
         let mut is_module = self.file.kind == FileKind::Gjs;
         match root {
             AnyJsRoot::JsModule(module) => {
-                for item in module.items() {
-                    is_module |= statements::is_module_declaration(&item);
-                    body.push(self.convert_module_item(&item));
-                }
+                let items = module.items();
+                is_module |= items
+                    .iter()
+                    .any(|item| statements::is_module_declaration(&item));
+                first_start = first_start.or_else(|| self.get_first_token_start(items.syntax()));
+                body.extend(self.convert_module_items(&items));
             }
             AnyJsRoot::JsScript(script) => {
-                for statement in script.statements() {
-                    body.push(self.convert_statement(&statement));
-                }
+                let statements = script.statements();
+                first_start =
+                    first_start.or_else(|| self.get_first_token_start(statements.syntax()));
+                body.extend(self.convert_statements(&statements));
             }
             _ => body.push(Statement::Unconverted(self.unconverted(root.syntax()))),
         }
         // oxc starts a TypeScript program at its first statement, or at the
         // end when there is none, and a JavaScript program at 0.
-        let start = match body.first() {
-            _ if !self.is_ts => 0,
-            Some(statement) => get_statement_span(statement).start as usize,
-            None => file_end,
+        let start = if self.is_ts {
+            first_start.unwrap_or(file_end)
+        } else {
+            0
         };
         Program {
             body,
@@ -84,6 +115,11 @@ impl Converter<'_> {
             hashbang,
             span: Span::new(start, file_end),
         }
+    }
+
+    fn get_first_token_start(&self, node: &JsSyntaxNode) -> Option<usize> {
+        node.first_token()
+            .map(|token| self.token_span(&token).start as usize)
     }
 
     fn convert_hashbang(&self, token: &JsSyntaxToken) -> Hashbang {
@@ -119,44 +155,32 @@ impl Converter<'_> {
         })
     }
 
-    /// The placeholder for a required child that Biome could not parse. It
-    /// is empty, at the end of its parent.
-    pub(super) fn missing(&self, parent: &JsSyntaxNode) -> Box<Unconverted> {
-        let end = usize::from(parent.text_trimmed_range().end());
-        Box::new(Unconverted {
-            biome_kind: Text::Owned(MISSING_KIND.into()),
-            span: Span::empty(end),
-        })
+    /// Converts a required child, or gives the stand-in for a missing one.
+    /// `slot` is the child's index in `parent`, which is the position of its
+    /// field in Biome's `...Fields` struct of the parent's kind.
+    pub(super) fn convert_required<Child, Result: RecoverSlot>(
+        &self,
+        child: SyntaxResult<Child>,
+        parent: &JsSyntaxNode,
+        slot: usize,
+        convert: impl FnOnce(&Child) -> Result,
+    ) -> Result {
+        match child {
+            Ok(child) => convert(&child),
+            Err(_) => self.missing(parent, slot),
+        }
     }
 
-    /// Converts an expression, or gives the placeholder for a missing one.
+    /// Converts an expression, or gives the stand-in for a missing one.
     pub(super) fn convert_required_expression(
         &self,
         expression: SyntaxResult<AnyJsExpression>,
         parent: &JsSyntaxNode,
+        slot: usize,
     ) -> Expression {
-        match expression {
-            Ok(expression) => self.convert_expression(&expression),
-            Err(_) => Expression::Unconverted(self.missing(parent)),
-        }
-    }
-
-    pub(super) fn convert_expression(&self, expression: &AnyJsExpression) -> Expression {
-        match expression {
-            AnyJsExpression::AnyJsLiteralExpression(literal) => self.convert_literal(literal),
-            AnyJsExpression::JsIdentifierExpression(identifier) => match identifier.name() {
-                Ok(name) => match name.value_token() {
-                    Ok(token) => Expression::Identifier(Box::new(self.make_identifier(&token))),
-                    Err(_) => Expression::Unconverted(self.missing(identifier.syntax())),
-                },
-                Err(_) => Expression::Unconverted(self.missing(identifier.syntax())),
-            },
-            AnyJsExpression::JsGlimmerTemplate(template) => match self.convert_template(template) {
-                Some(template) => Expression::GlimmerTemplate(template),
-                None => Expression::Unconverted(self.unconverted(template.syntax())),
-            },
-            _ => Expression::Unconverted(self.unconverted(expression.syntax())),
-        }
+        self.convert_required(expression, parent, slot, |expression| {
+            self.convert_expression(expression)
+        })
     }
 
     /// An identifier from its name token. The name has its escapes decoded.
@@ -191,20 +215,6 @@ impl Converter<'_> {
 
 fn to_span(range: TextRange) -> Span {
     Span::new(usize::from(range.start()), usize::from(range.end()))
-}
-
-fn get_statement_span(statement: &Statement) -> Span {
-    match statement {
-        Statement::Expression(node) => node.span,
-        Statement::Directive(node) => node.span,
-        Statement::Variable(node) => node.span,
-        Statement::Class(node) => node.span,
-        Statement::Import(node) => node.span,
-        Statement::ExportNamed(node) => node.span,
-        Statement::ExportDefault(node) => node.span,
-        Statement::GlimmerTemplate(node) => node.span.0,
-        Statement::Unconverted(node) => node.span,
-    }
 }
 
 #[cfg(test)]

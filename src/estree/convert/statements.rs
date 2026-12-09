@@ -1,8 +1,8 @@
-//! Statements, variable declarations and binding patterns.
+//! Statements, variable declarations and the lists of statements.
 
 use biome_js_syntax::{
-    AnyJsBinding, AnyJsBindingPattern, AnyJsModuleItem, AnyJsStatement, AnyTsVariableAnnotation,
-    JsDirectiveList, JsExpressionStatement, JsSyntaxNode, JsVariableDeclaration,
+    AnyJsModuleItem, AnyJsStatement, AnyTsVariableAnnotation, JsDirectiveList,
+    JsExpressionStatement, JsModuleItemList, JsStatementList, JsSyntaxNode, JsVariableDeclaration,
     JsVariableDeclarator,
 };
 use biome_rowan::{AstNode, AstNodeList, AstSeparatedList};
@@ -24,7 +24,7 @@ impl Converter<'_> {
         let mut statements = Vec::new();
         for directive in directives.iter() {
             let Ok(token) = directive.value_token() else {
-                statements.push(Statement::Unconverted(self.unconverted(directive.syntax())));
+                statements.push(self.missing(directive.syntax(), 0));
                 continue;
             };
             let expression = self.make_string_literal(&token);
@@ -42,6 +42,35 @@ impl Converter<'_> {
         statements
     }
 
+    /// The statements of a list. A bogus statement gives the templates it
+    /// holds, then its stand-in.
+    pub(super) fn convert_statements(&self, list: &JsStatementList) -> Vec<Statement> {
+        let mut statements = Vec::new();
+        for statement in list.iter() {
+            match &statement {
+                AnyJsStatement::JsBogusStatement(bogus) => {
+                    self.push_bogus_statements(bogus.syntax(), &mut statements)
+                }
+                statement => statements.push(self.convert_statement(statement)),
+            }
+        }
+        statements
+    }
+
+    /// The items of a module, as [Converter::convert_statements] gives them.
+    pub(super) fn convert_module_items(&self, list: &JsModuleItemList) -> Vec<Statement> {
+        let mut statements = Vec::new();
+        for item in list.iter() {
+            match &item {
+                AnyJsModuleItem::AnyJsStatement(AnyJsStatement::JsBogusStatement(bogus)) => {
+                    self.push_bogus_statements(bogus.syntax(), &mut statements)
+                }
+                item => statements.push(self.convert_module_item(item)),
+            }
+        }
+        statements
+    }
+
     pub(super) fn convert_module_item(&self, item: &AnyJsModuleItem) -> Statement {
         match item {
             AnyJsModuleItem::AnyJsStatement(statement) => self.convert_statement(statement),
@@ -50,21 +79,86 @@ impl Converter<'_> {
         }
     }
 
+    /// Converts a statement in a slot for one statement, such as the body
+    /// of an `if`.
     pub(super) fn convert_statement(&self, statement: &AnyJsStatement) -> Statement {
         match statement {
             AnyJsStatement::JsExpressionStatement(statement) => {
                 self.convert_expression_statement(statement)
             }
-            AnyJsStatement::JsVariableStatement(statement) => match statement.declaration() {
-                Ok(declaration) => Statement::Variable(Box::new(
-                    self.convert_variable_declaration(&declaration, statement.syntax()),
-                )),
-                Err(_) => Statement::Unconverted(self.missing(statement.syntax())),
-            },
-            AnyJsStatement::JsClassDeclaration(class) => {
-                Statement::Class(Box::new(self.convert_class_declaration(class)))
+            AnyJsStatement::JsVariableStatement(statement) => self.convert_required(
+                statement.declaration(),
+                statement.syntax(),
+                0,
+                |declaration| {
+                    Statement::Declaration(Declaration::Variable(Box::new(
+                        self.convert_variable_declaration(declaration, statement.syntax()),
+                    )))
+                },
+            ),
+            AnyJsStatement::JsBogusStatement(bogus) => self.bogus(bogus.syntax()),
+            // Statements family.
+            AnyJsStatement::JsBlockStatement(_)
+            | AnyJsStatement::JsBreakStatement(_)
+            | AnyJsStatement::JsContinueStatement(_)
+            | AnyJsStatement::JsDebuggerStatement(_)
+            | AnyJsStatement::JsDoWhileStatement(_)
+            | AnyJsStatement::JsEmptyStatement(_)
+            | AnyJsStatement::JsForInStatement(_)
+            | AnyJsStatement::JsForOfStatement(_)
+            | AnyJsStatement::JsForStatement(_)
+            | AnyJsStatement::JsIfStatement(_)
+            | AnyJsStatement::JsLabeledStatement(_)
+            | AnyJsStatement::JsReturnStatement(_)
+            | AnyJsStatement::JsSwitchStatement(_)
+            | AnyJsStatement::JsThrowStatement(_)
+            | AnyJsStatement::JsTryFinallyStatement(_)
+            | AnyJsStatement::JsTryStatement(_)
+            | AnyJsStatement::JsWhileStatement(_)
+            | AnyJsStatement::JsWithStatement(_) => {
+                Statement::Unconverted(self.unconverted(statement.syntax()))
             }
-            _ => Statement::Unconverted(self.unconverted(statement.syntax())),
+            // Classes family.
+            AnyJsStatement::JsClassDeclaration(class) => Statement::Declaration(
+                Declaration::Class(Box::new(self.convert_class_declaration(class))),
+            ),
+            // Functions family.
+            AnyJsStatement::JsFunctionDeclaration(function) => {
+                Statement::Declaration(self.convert_function_declaration(function))
+            }
+            AnyJsStatement::TsDeclareFunctionDeclaration(function) => {
+                Statement::Declaration(self.convert_declare_function(function))
+            }
+            // TS declarations family.
+            AnyJsStatement::TsDeclareStatement(statement) => {
+                Statement::Declaration(self.convert_declare_statement(statement))
+            }
+            AnyJsStatement::TsEnumDeclaration(declaration) => {
+                Statement::Declaration(self.convert_enum(declaration))
+            }
+            AnyJsStatement::TsExternalModuleDeclaration(declaration) => {
+                Statement::Declaration(self.convert_external_module(declaration))
+            }
+            AnyJsStatement::TsGlobalDeclaration(declaration) => {
+                Statement::Declaration(self.convert_global(declaration))
+            }
+            AnyJsStatement::TsInterfaceDeclaration(declaration) => {
+                Statement::Declaration(self.convert_interface(declaration))
+            }
+            AnyJsStatement::TsModuleDeclaration(declaration) => {
+                Statement::Declaration(self.convert_module_declaration(declaration))
+            }
+            AnyJsStatement::TsTypeAliasDeclaration(declaration) => {
+                Statement::Declaration(self.convert_type_alias(declaration))
+            }
+            // Modules family.
+            AnyJsStatement::TsImportEqualsDeclaration(declaration) => {
+                Statement::Declaration(self.convert_import_equals(declaration))
+            }
+            // Only in GritQL patterns.
+            AnyJsStatement::JsMetavariable(_) => {
+                Statement::Unconverted(self.unconverted(statement.syntax()))
+            }
         }
     }
 
@@ -74,7 +168,7 @@ impl Converter<'_> {
     fn convert_expression_statement(&self, statement: &JsExpressionStatement) -> Statement {
         let span = self.span(statement.syntax());
         let expression =
-            self.convert_required_expression(statement.expression(), statement.syntax());
+            self.convert_required_expression(statement.expression(), statement.syntax(), 0);
         match expression {
             Expression::GlimmerTemplate(template) if template.span.0 == span => {
                 Statement::GlimmerTemplate(template)
@@ -101,17 +195,21 @@ impl Converter<'_> {
             Ok(token) => self.token_text(&token),
             Err(_) => Text::Owned(String::new()),
         };
-        let declarations = declaration
-            .declarators()
+        let list = declaration.declarators();
+        let declarations = list
             .iter()
-            .map(|declarator| match declarator {
+            .enumerate()
+            .map(|(index, declarator)| match declarator {
                 Ok(declarator) => self.convert_variable_declarator(&declarator),
-                Err(_) => VariableDeclarator {
-                    id: Pattern::Unconverted(self.missing(declaration.syntax())),
-                    init: None,
-                    definite: false,
-                    span: Span::empty(self.span(declaration.syntax()).end as usize),
-                },
+                Err(_) => {
+                    let offset = self.get_missing_offset(list.syntax(), 2 * index);
+                    VariableDeclarator {
+                        id: self.missing(list.syntax(), 2 * index),
+                        init: None,
+                        definite: false,
+                        span: Span::empty(offset),
+                    }
+                }
             })
             .collect();
         VariableDeclaration {
@@ -123,10 +221,9 @@ impl Converter<'_> {
     }
 
     fn convert_variable_declarator(&self, declarator: &JsVariableDeclarator) -> VariableDeclarator {
-        let mut id = match declarator.id() {
-            Ok(pattern) => self.convert_binding_pattern(&pattern),
-            Err(_) => Pattern::Unconverted(self.missing(declarator.syntax())),
-        };
+        let mut id = self.convert_required(declarator.id(), declarator.syntax(), 0, |pattern| {
+            self.convert_binding_pattern(pattern)
+        });
         let mut definite = false;
         if let Some(annotation) = declarator.variable_annotation() {
             let type_annotation = match &annotation {
@@ -140,46 +237,19 @@ impl Converter<'_> {
             {
                 // typescript-estree puts the annotation on the identifier,
                 // whose span then covers it.
-                let span = self.span(annotation.syntax());
-                identifier.span.end = span.end;
-                identifier.type_annotation = Some(Box::new(TsTypeAnnotation {
-                    type_annotation: TsPlaceholder::Unconverted(match annotation.ty() {
-                        Ok(ty) => self.unconverted(ty.syntax()),
-                        Err(_) => self.missing(annotation.syntax()),
-                    }),
-                    span,
-                }));
+                let annotation = self.convert_type_annotation(&annotation);
+                identifier.span.end = annotation.span.end;
+                identifier.type_annotation = Some(Box::new(annotation));
             }
         }
         let init = declarator.initializer().map(|initializer| {
-            self.convert_required_expression(initializer.expression(), initializer.syntax())
+            self.convert_required_expression(initializer.expression(), initializer.syntax(), 1)
         });
         VariableDeclarator {
             id,
             init,
             definite,
             span: self.span(declarator.syntax()),
-        }
-    }
-
-    pub(super) fn convert_binding_pattern(&self, pattern: &AnyJsBindingPattern) -> Pattern {
-        match pattern {
-            AnyJsBindingPattern::AnyJsBinding(binding) => match self.convert_binding(binding) {
-                Some(identifier) => Pattern::Identifier(Box::new(identifier)),
-                None => Pattern::Unconverted(self.unconverted(binding.syntax())),
-            },
-            _ => Pattern::Unconverted(self.unconverted(pattern.syntax())),
-        }
-    }
-
-    /// A binding's identifier, or `None` for a bogus or missing binding.
-    pub(super) fn convert_binding(&self, binding: &AnyJsBinding) -> Option<Identifier> {
-        match binding {
-            AnyJsBinding::JsIdentifierBinding(binding) => binding
-                .name_token()
-                .ok()
-                .map(|token| self.make_identifier(&token)),
-            _ => None,
         }
     }
 }

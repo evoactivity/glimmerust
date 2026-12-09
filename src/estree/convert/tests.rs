@@ -2,7 +2,7 @@ use super::*;
 use crate::gjs::parse_file;
 
 fn convert(source: &str, kind: FileKind) -> Program {
-    convert_file(&parse_file(source, kind), source)
+    convert_file(&parse_file(source, kind), source).program
 }
 
 fn get_text<'a>(source: &'a str, text: &'a Text) -> &'a str {
@@ -63,7 +63,7 @@ fn puts_templates_where_ember_estree_does() {
         export.declaration,
         ExportDefaultValue::Expression(Expression::GlimmerTemplate(_))
     ));
-    let Statement::Class(class) = &program.body[3] else {
+    let Statement::Declaration(Declaration::Class(class)) = &program.body[3] else {
         panic!("expected a class");
     };
     let ClassElement::GlimmerTemplate(template) = &class.body.body[0] else {
@@ -77,7 +77,7 @@ fn puts_templates_where_ember_estree_does() {
 fn gives_glimmer_nodes_whole_file_spans_without_whitespace_text() {
     let source = "const t = <template>\n  <p class=\"a {{b}}\">{{c}}</p>\n</template>;";
     let program = convert(source, FileKind::Gjs);
-    let Statement::Variable(declaration) = &program.body[0] else {
+    let Statement::Declaration(Declaration::Variable(declaration)) = &program.body[0] else {
         panic!("expected a declaration");
     };
     let Some(Expression::GlimmerTemplate(template)) = &declaration.declarations[0].init else {
@@ -103,7 +103,7 @@ fn gives_glimmer_nodes_whole_file_spans_without_whitespace_text() {
 fn keeps_template_errors() {
     let source = "const t = <template><div></template>;";
     let program = convert(source, FileKind::Gjs);
-    let Statement::Variable(declaration) = &program.body[0] else {
+    let Statement::Declaration(Declaration::Variable(declaration)) = &program.body[0] else {
         panic!("expected a declaration");
     };
     let Some(Expression::GlimmerTemplate(template)) = &declaration.declarations[0].init else {
@@ -115,8 +115,8 @@ fn keeps_template_errors() {
 }
 
 #[test]
-fn marks_unconverted_and_missing_nodes() {
-    let source = "foo();\nlet x = ;\n";
+fn marks_unconverted_nodes() {
+    let source = "foo();\n";
     let program = convert(source, FileKind::Gjs);
     let Statement::Expression(statement) = &program.body[0] else {
         panic!("expected an expression statement");
@@ -126,13 +126,6 @@ fn marks_unconverted_and_missing_nodes() {
     };
     assert_eq!(get_text(source, &call.biome_kind), "JS_CALL_EXPRESSION");
     assert_eq!(call.span, Span::new(0, 5));
-    let Statement::Variable(declaration) = &program.body[1] else {
-        panic!("expected a declaration, got {:?}", program.body[1]);
-    };
-    let Some(Expression::Unconverted(missing)) = &declaration.declarations[0].init else {
-        panic!("expected a missing initializer");
-    };
-    assert_eq!(get_text(source, &missing.biome_kind), MISSING_KIND);
 }
 
 #[test]
@@ -141,7 +134,7 @@ fn starts_a_typescript_program_at_its_first_statement() {
     let program = convert(source, FileKind::Gts);
     assert_eq!(program.span, Span::new(13, source.len()));
     assert_eq!(get_text(source, &program.source_type), "script");
-    let Statement::Variable(declaration) = &program.body[0] else {
+    let Statement::Declaration(Declaration::Variable(declaration)) = &program.body[0] else {
         panic!("expected a declaration");
     };
     let Pattern::Identifier(identifier) = &declaration.declarations[0].id else {

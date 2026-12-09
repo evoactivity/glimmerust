@@ -6,6 +6,6 @@ mod convert;
 mod nodes;
 mod values;
 
-pub use convert::convert_file;
+pub use convert::{convert_file, ConvertedFile};
 pub use nodes::*;
 pub use values::*;

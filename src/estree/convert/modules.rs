@@ -2,14 +2,15 @@
 
 use biome_js_syntax::{
     AnyJsBinding, AnyJsCombinedSpecifier, AnyJsDeclarationClause, AnyJsExportClause,
-    AnyJsExportDefaultDeclaration, AnyJsExportNamedSpecifier, AnyJsImportClause,
-    AnyJsLiteralExportName, AnyJsModuleSource, AnyJsNamedImportSpecifier, JsDefaultImportSpecifier,
-    JsExport, JsImport, JsImportAssertion, JsNamedImportSpecifiers, JsNamespaceImportSpecifier,
-    JsReferenceIdentifier, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken,
+    AnyJsExportDefaultDeclaration, AnyJsExportNamedSpecifier, AnyJsImportAssertionEntry,
+    AnyJsImportClause, AnyJsLiteralExportName, AnyJsModuleSource, AnyJsNamedImportSpecifier,
+    JsDefaultImportSpecifier, JsExport, JsImport, JsImportAssertion, JsNamedImportSpecifiers,
+    JsNamespaceImportSpecifier, JsReferenceIdentifier, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken,
+    TsImportEqualsDeclaration,
 };
 use biome_rowan::{AstNode, AstSeparatedList, SyntaxResult};
 
-use super::Converter;
+use super::{Converter, RecoverSlot};
 use crate::estree::nodes::*;
 use crate::estree::values::Text;
 
@@ -17,6 +18,8 @@ use crate::estree::values::Text;
 struct ImportParts {
     specifiers: Vec<ImportDeclarationSpecifier>,
     source: SyntaxResult<AnyJsModuleSource>,
+    /// The index of `source` in the clause.
+    source_slot: usize,
     assertion: Option<JsImportAssertion>,
     type_token: Option<JsSyntaxToken>,
     phase_token: Option<JsSyntaxToken>,
@@ -25,21 +28,25 @@ struct ImportParts {
 impl Converter<'_> {
     pub(super) fn convert_import(&self, import: &JsImport) -> Statement {
         let Ok(clause) = import.import_clause() else {
-            return Statement::Unconverted(self.missing(import.syntax()));
+            return self.missing(import.syntax(), 1);
         };
         let parts = match &clause {
             AnyJsImportClause::JsImportBareClause(clause) => ImportParts {
                 specifiers: Vec::new(),
                 source: clause.source(),
+                source_slot: 0,
                 assertion: clause.assertion(),
                 type_token: None,
                 phase_token: None,
             },
             AnyJsImportClause::JsImportDefaultClause(clause) => ImportParts {
-                specifiers: vec![
-                    self.convert_default_specifier(clause.default_specifier(), clause.syntax())
-                ],
+                specifiers: vec![self.convert_default_specifier(
+                    clause.default_specifier(),
+                    clause.syntax(),
+                    2,
+                )],
                 source: clause.source(),
+                source_slot: 4,
                 assertion: clause.assertion(),
                 type_token: clause.type_token(),
                 phase_token: clause.phase_token(),
@@ -47,31 +54,33 @@ impl Converter<'_> {
             AnyJsImportClause::JsImportNamedClause(clause) => ImportParts {
                 specifiers: match clause.named_specifiers() {
                     Ok(named) => self.convert_named_specifiers(&named),
-                    Err(_) => vec![ImportDeclarationSpecifier::Unconverted(
-                        self.missing(clause.syntax()),
-                    )],
+                    Err(_) => vec![self.missing(clause.syntax(), 1)],
                 },
                 source: clause.source(),
+                source_slot: 3,
                 assertion: clause.assertion(),
                 type_token: clause.type_token(),
                 phase_token: None,
             },
             AnyJsImportClause::JsImportNamespaceClause(clause) => ImportParts {
-                specifiers: vec![match clause.namespace_specifier() {
-                    Ok(specifier) => self.convert_namespace_specifier(&specifier),
-                    Err(_) => {
-                        ImportDeclarationSpecifier::Unconverted(self.missing(clause.syntax()))
-                    }
-                }],
+                specifiers: vec![self.convert_required(
+                    clause.namespace_specifier(),
+                    clause.syntax(),
+                    2,
+                    |specifier| self.convert_namespace_specifier(specifier),
+                )],
                 source: clause.source(),
+                source_slot: 4,
                 assertion: clause.assertion(),
                 type_token: clause.type_token(),
                 phase_token: clause.phase_token(),
             },
             AnyJsImportClause::JsImportCombinedClause(clause) => {
-                let mut specifiers = vec![
-                    self.convert_default_specifier(clause.default_specifier(), clause.syntax())
-                ];
+                let mut specifiers = vec![self.convert_default_specifier(
+                    clause.default_specifier(),
+                    clause.syntax(),
+                    0,
+                )];
                 match clause.specifier() {
                     Ok(AnyJsCombinedSpecifier::JsNamedImportSpecifiers(named)) => {
                         specifiers.extend(self.convert_named_specifiers(&named))
@@ -79,22 +88,23 @@ impl Converter<'_> {
                     Ok(AnyJsCombinedSpecifier::JsNamespaceImportSpecifier(namespace)) => {
                         specifiers.push(self.convert_namespace_specifier(&namespace))
                     }
-                    Err(_) => specifiers.push(ImportDeclarationSpecifier::Unconverted(
-                        self.missing(clause.syntax()),
-                    )),
+                    Err(_) => specifiers.push(self.missing(clause.syntax(), 2)),
                 }
                 ImportParts {
                     specifiers,
                     source: clause.source(),
+                    source_slot: 4,
                     assertion: clause.assertion(),
                     type_token: None,
                     phase_token: None,
                 }
             }
         };
-        let Some(source) = self.convert_module_source(parts.source) else {
-            return Statement::Unconverted(self.unconverted(import.syntax()));
-        };
+        let source =
+            match self.convert_module_source(parts.source, clause.syntax(), parts.source_slot) {
+                Ok(source) => source,
+                Err(statement) => return statement,
+            };
         Statement::Import(Box::new(ImportDeclaration {
             specifiers: parts.specifiers,
             source,
@@ -109,16 +119,17 @@ impl Converter<'_> {
         &self,
         specifier: SyntaxResult<JsDefaultImportSpecifier>,
         parent: &JsSyntaxNode,
+        slot: usize,
     ) -> ImportDeclarationSpecifier {
         let Ok(specifier) = specifier else {
-            return ImportDeclarationSpecifier::Unconverted(self.missing(parent));
+            return self.missing(parent, slot);
         };
-        match self.convert_local_name(specifier.local_name()) {
-            Some(local) => ImportDeclarationSpecifier::Default(Box::new(ImportDefaultSpecifier {
+        match self.convert_local_name(specifier.local_name(), specifier.syntax(), 0) {
+            Ok(local) => ImportDeclarationSpecifier::Default(Box::new(ImportDefaultSpecifier {
                 local,
                 span: self.span(specifier.syntax()),
             })),
-            None => ImportDeclarationSpecifier::Unconverted(self.unconverted(specifier.syntax())),
+            Err(recovered) => recovered,
         }
     }
 
@@ -126,14 +137,14 @@ impl Converter<'_> {
         &self,
         specifier: &JsNamespaceImportSpecifier,
     ) -> ImportDeclarationSpecifier {
-        match self.convert_local_name(specifier.local_name()) {
-            Some(local) => {
+        match self.convert_local_name(specifier.local_name(), specifier.syntax(), 2) {
+            Ok(local) => {
                 ImportDeclarationSpecifier::Namespace(Box::new(ImportNamespaceSpecifier {
                     local,
                     span: self.span(specifier.syntax()),
                 }))
             }
-            None => ImportDeclarationSpecifier::Unconverted(self.unconverted(specifier.syntax())),
+            Err(recovered) => recovered,
         }
     }
 
@@ -141,63 +152,83 @@ impl Converter<'_> {
         &self,
         named: &JsNamedImportSpecifiers,
     ) -> Vec<ImportDeclarationSpecifier> {
-        named
-            .specifiers()
-            .iter()
-            .map(|specifier| match specifier {
+        let list = named.specifiers();
+        list.iter()
+            .enumerate()
+            .map(|(index, specifier)| match specifier {
                 Ok(AnyJsNamedImportSpecifier::JsNamedImportSpecifier(specifier)) => {
-                    let imported = specifier
-                        .name()
-                        .ok()
-                        .and_then(|name| self.convert_export_name(&name));
-                    match (imported, self.convert_local_name(specifier.local_name())) {
-                        (Some(imported), Some(local)) => {
-                            ImportDeclarationSpecifier::Named(Box::new(ImportSpecifier {
-                                imported,
-                                local,
-                                import_kind: self.get_import_kind(specifier.type_token()),
-                                span: self.span(specifier.syntax()),
-                            }))
-                        }
-                        _ => ImportDeclarationSpecifier::Unconverted(
-                            self.unconverted(specifier.syntax()),
-                        ),
-                    }
+                    let imported =
+                        match self.convert_export_name(specifier.name(), specifier.syntax(), 1) {
+                            Ok(imported) => imported,
+                            Err(recovered) => return recovered,
+                        };
+                    let local = match self.convert_local_name(
+                        specifier.local_name(),
+                        specifier.syntax(),
+                        3,
+                    ) {
+                        Ok(local) => local,
+                        Err(recovered) => return recovered,
+                    };
+                    ImportDeclarationSpecifier::Named(Box::new(ImportSpecifier {
+                        imported,
+                        local,
+                        import_kind: self.get_import_kind(specifier.type_token()),
+                        span: self.span(specifier.syntax()),
+                    }))
                 }
                 Ok(AnyJsNamedImportSpecifier::JsShorthandNamedImportSpecifier(specifier)) => {
-                    match self.convert_local_name(specifier.local_name()) {
-                        Some(local) => {
-                            ImportDeclarationSpecifier::Named(Box::new(ImportSpecifier {
-                                imported: ModuleExportName::Identifier(Box::new(local.clone())),
-                                local,
-                                import_kind: self.get_import_kind(specifier.type_token()),
-                                span: self.span(specifier.syntax()),
-                            }))
-                        }
-                        None => ImportDeclarationSpecifier::Unconverted(
-                            self.unconverted(specifier.syntax()),
-                        ),
+                    match self.convert_local_name(specifier.local_name(), specifier.syntax(), 1) {
+                        Ok(local) => ImportDeclarationSpecifier::Named(Box::new(ImportSpecifier {
+                            imported: ModuleExportName::Identifier(Box::new(local.clone())),
+                            local,
+                            import_kind: self.get_import_kind(specifier.type_token()),
+                            span: self.span(specifier.syntax()),
+                        })),
+                        Err(recovered) => recovered,
                     }
                 }
-                Ok(specifier) => {
-                    ImportDeclarationSpecifier::Unconverted(self.unconverted(specifier.syntax()))
+                Ok(AnyJsNamedImportSpecifier::JsBogusNamedImportSpecifier(bogus)) => {
+                    self.bogus(bogus.syntax())
                 }
-                Err(_) => ImportDeclarationSpecifier::Unconverted(self.missing(named.syntax())),
+                Err(_) => self.missing(list.syntax(), 2 * index),
             })
             .collect()
     }
 
-    fn convert_local_name(&self, binding: SyntaxResult<AnyJsBinding>) -> Option<Identifier> {
-        self.convert_binding(&binding.ok()?)
+    /// The local name of an import specifier, or the stand-in for the
+    /// specifier when the name is missing or bogus.
+    fn convert_local_name<Recovered: RecoverSlot>(
+        &self,
+        binding: SyntaxResult<AnyJsBinding>,
+        parent: &JsSyntaxNode,
+        slot: usize,
+    ) -> Result<Identifier, Recovered> {
+        let binding = binding.map_err(|_| self.missing(parent, slot))?;
+        match &binding {
+            AnyJsBinding::JsIdentifierBinding(identifier) => match identifier.name_token() {
+                Ok(token) => Ok(self.make_identifier(&token)),
+                Err(_) => Err(self.missing(identifier.syntax(), 0)),
+            },
+            AnyJsBinding::JsBogusBinding(_) | AnyJsBinding::JsMetavariable(_) => {
+                Err(self.bogus(parent))
+            }
+        }
     }
 
     /// A name in an import or export: an identifier, or a string.
-    fn convert_export_name(&self, name: &AnyJsLiteralExportName) -> Option<ModuleExportName> {
+    fn convert_export_name<Recovered: RecoverSlot>(
+        &self,
+        name: SyntaxResult<AnyJsLiteralExportName>,
+        parent: &JsSyntaxNode,
+        slot: usize,
+    ) -> Result<ModuleExportName, Recovered> {
+        let name = name.map_err(|_| self.missing(parent, slot))?;
         let AnyJsLiteralExportName::JsLiteralExportName(name) = name else {
-            return None;
+            return Err(self.bogus(parent));
         };
-        let token = name.value().ok()?;
-        Some(if token.kind() == JsSyntaxKind::JS_STRING_LITERAL {
+        let token = name.value().map_err(|_| self.missing(name.syntax(), 0))?;
+        Ok(if token.kind() == JsSyntaxKind::JS_STRING_LITERAL {
             ModuleExportName::String(Box::new(self.make_string_literal(&token)))
         } else {
             ModuleExportName::Identifier(Box::new(self.make_identifier(&token)))
@@ -206,23 +237,35 @@ impl Converter<'_> {
 
     fn convert_reference_name(
         &self,
-        reference: &JsReferenceIdentifier,
-    ) -> Option<ModuleExportName> {
-        let token = reference.value_token().ok()?;
-        Some(ModuleExportName::Identifier(Box::new(
+        reference: SyntaxResult<JsReferenceIdentifier>,
+        parent: &JsSyntaxNode,
+        slot: usize,
+    ) -> Result<ModuleExportName, AnyExportSpecifier> {
+        let reference = reference.map_err(|_| self.missing(parent, slot))?;
+        let token = reference
+            .value_token()
+            .map_err(|_| self.missing(reference.syntax(), 0))?;
+        Ok(ModuleExportName::Identifier(Box::new(
             self.make_identifier(&token),
         )))
     }
 
+    /// The source of an import or export, or the stand-in for the whole
+    /// statement when the source is missing.
     fn convert_module_source(
         &self,
         source: SyntaxResult<AnyJsModuleSource>,
-    ) -> Option<StringLiteral> {
-        match source.ok()? {
-            AnyJsModuleSource::JsModuleSource(source) => {
-                Some(self.make_string_literal(&source.value_token().ok()?))
+        parent: &JsSyntaxNode,
+        slot: usize,
+    ) -> Result<StringLiteral, Statement> {
+        match source.map_err(|_| self.missing(parent, slot))? {
+            AnyJsModuleSource::JsModuleSource(source) => match source.value_token() {
+                Ok(token) => Ok(self.make_string_literal(&token)),
+                Err(_) => Err(self.missing(source.syntax(), 0)),
+            },
+            AnyJsModuleSource::JsMetavariable(source) => {
+                Err(Statement::Unconverted(self.unconverted(source.syntax())))
             }
-            AnyJsModuleSource::JsMetavariable(_) => None,
         }
     }
 
@@ -233,14 +276,12 @@ impl Converter<'_> {
         let Some(assertion) = assertion else {
             return Vec::new();
         };
+        // An attribute that is missing a part is left out.
         assertion
             .assertions()
             .iter()
             .filter_map(|entry| {
-                let entry = entry.ok()?;
-                let biome_js_syntax::AnyJsImportAssertionEntry::JsImportAssertionEntry(entry) =
-                    entry
-                else {
+                let AnyJsImportAssertionEntry::JsImportAssertionEntry(entry) = entry.ok()? else {
                     return None;
                 };
                 let key_token = entry.key().ok()?;
@@ -261,9 +302,8 @@ impl Converter<'_> {
     pub(super) fn convert_export(&self, export: &JsExport) -> Statement {
         let span = self.span(export.syntax());
         let Ok(clause) = export.export_clause() else {
-            return Statement::Unconverted(self.missing(export.syntax()));
+            return self.missing(export.syntax(), 2);
         };
-        let unconverted = || Statement::Unconverted(self.unconverted(export.syntax()));
         match &clause {
             AnyJsExportClause::AnyJsDeclarationClause(declaration) => {
                 // oxc gives `"type"` for interfaces, type aliases and
@@ -275,22 +315,8 @@ impl Converter<'_> {
                         | AnyJsDeclarationClause::TsTypeAliasDeclaration(_)
                 );
                 let export_kind = Text::Owned(if is_type { "type" } else { "value" }.into());
-                let declaration = match declaration {
-                    AnyJsDeclarationClause::JsVariableDeclarationClause(clause) => {
-                        match clause.declaration() {
-                            Ok(declaration) => Declaration::Variable(Box::new(
-                                self.convert_variable_declaration(&declaration, clause.syntax()),
-                            )),
-                            Err(_) => Declaration::Unconverted(self.missing(clause.syntax())),
-                        }
-                    }
-                    AnyJsDeclarationClause::JsClassDeclaration(class) => {
-                        Declaration::Class(Box::new(self.convert_class_declaration(class)))
-                    }
-                    other => Declaration::Unconverted(self.unconverted(other.syntax())),
-                };
                 Statement::ExportNamed(Box::new(ExportNamedDeclaration {
-                    declaration: Some(declaration),
+                    declaration: Some(self.convert_declaration_clause(declaration)),
                     specifiers: Vec::new(),
                     source: None,
                     export_kind,
@@ -300,17 +326,10 @@ impl Converter<'_> {
             }
             AnyJsExportClause::JsExportDefaultDeclarationClause(clause) => {
                 let declaration = match clause.declaration() {
-                    Ok(AnyJsExportDefaultDeclaration::JsClassExportDefaultDeclaration(class)) => {
-                        ExportDefaultValue::Class(Box::new(
-                            self.convert_class_export_default(&class),
-                        ))
-                    }
-                    Ok(other) => ExportDefaultValue::Expression(Expression::Unconverted(
-                        self.unconverted(other.syntax()),
-                    )),
-                    Err(_) => ExportDefaultValue::Expression(Expression::Unconverted(
-                        self.missing(clause.syntax()),
-                    )),
+                    Ok(declaration) => ExportDefaultValue::Declaration(
+                        self.convert_default_declaration(&declaration),
+                    ),
+                    Err(_) => ExportDefaultValue::Expression(self.missing(clause.syntax(), 1)),
                 };
                 Statement::ExportDefault(Box::new(ExportDefaultDeclaration {
                     declaration,
@@ -320,7 +339,7 @@ impl Converter<'_> {
             }
             AnyJsExportClause::JsExportDefaultExpressionClause(clause) => {
                 let expression =
-                    self.convert_required_expression(clause.expression(), clause.syntax());
+                    self.convert_required_expression(clause.expression(), clause.syntax(), 1);
                 Statement::ExportDefault(Box::new(ExportDefaultDeclaration {
                     declaration: ExportDefaultValue::Expression(expression),
                     export_kind: self.get_import_kind(None),
@@ -328,44 +347,54 @@ impl Converter<'_> {
                 }))
             }
             AnyJsExportClause::JsExportNamedClause(clause) => {
-                let mut specifiers = Vec::new();
-                for specifier in clause.specifiers().iter() {
-                    let Ok(specifier) = specifier else {
-                        return unconverted();
-                    };
-                    let (local, exported, type_token) = match &specifier {
-                        AnyJsExportNamedSpecifier::JsExportNamedShorthandSpecifier(shorthand) => {
-                            let Some(name) = shorthand
-                                .name()
-                                .ok()
-                                .and_then(|name| self.convert_reference_name(&name))
-                            else {
-                                return unconverted();
-                            };
-                            (name.clone(), name, shorthand.type_token())
-                        }
-                        AnyJsExportNamedSpecifier::JsExportNamedSpecifier(named) => {
-                            let local = named
-                                .local_name()
-                                .ok()
-                                .and_then(|name| self.convert_reference_name(&name));
-                            let exported = named
-                                .exported_name()
-                                .ok()
-                                .and_then(|name| self.convert_export_name(&name));
-                            let (Some(local), Some(exported)) = (local, exported) else {
-                                return unconverted();
-                            };
-                            (local, exported, named.type_token())
-                        }
-                    };
-                    specifiers.push(ExportSpecifier {
-                        local,
-                        exported,
-                        export_kind: self.get_import_kind(type_token),
-                        span: self.span(specifier.syntax()),
-                    });
-                }
+                let list = clause.specifiers();
+                let specifiers = list
+                    .iter()
+                    .enumerate()
+                    .map(|(index, specifier)| {
+                        let Ok(specifier) = specifier else {
+                            return self.missing(list.syntax(), 2 * index);
+                        };
+                        let node = specifier.syntax();
+                        let (local, exported, type_token) = match &specifier {
+                            AnyJsExportNamedSpecifier::JsExportNamedShorthandSpecifier(
+                                shorthand,
+                            ) => {
+                                let name =
+                                    match self.convert_reference_name(shorthand.name(), node, 1) {
+                                        Ok(name) => name,
+                                        Err(recovered) => return recovered,
+                                    };
+                                (name.clone(), name, shorthand.type_token())
+                            }
+                            AnyJsExportNamedSpecifier::JsExportNamedSpecifier(named) => {
+                                let local = match self.convert_reference_name(
+                                    named.local_name(),
+                                    node,
+                                    1,
+                                ) {
+                                    Ok(local) => local,
+                                    Err(recovered) => return recovered,
+                                };
+                                let exported = match self.convert_export_name(
+                                    named.exported_name(),
+                                    node,
+                                    3,
+                                ) {
+                                    Ok(exported) => exported,
+                                    Err(recovered) => return recovered,
+                                };
+                                (local, exported, named.type_token())
+                            }
+                        };
+                        AnyExportSpecifier::Specifier(Box::new(ExportSpecifier {
+                            local,
+                            exported,
+                            export_kind: self.get_import_kind(type_token),
+                            span: self.span(node),
+                        }))
+                    })
+                    .collect();
                 Statement::ExportNamed(Box::new(ExportNamedDeclaration {
                     declaration: None,
                     specifiers,
@@ -376,38 +405,42 @@ impl Converter<'_> {
                 }))
             }
             AnyJsExportClause::JsExportNamedFromClause(clause) => {
-                let mut specifiers = Vec::new();
-                for specifier in clause.specifiers().iter() {
-                    let Ok(specifier) = specifier else {
-                        return unconverted();
-                    };
-                    let Some(local) = specifier
-                        .source_name()
-                        .ok()
-                        .and_then(|name| self.convert_export_name(&name))
-                    else {
-                        return unconverted();
-                    };
-                    let exported = match specifier.export_as() {
-                        Some(export_as) => match export_as
-                            .exported_name()
-                            .ok()
-                            .and_then(|name| self.convert_export_name(&name))
+                let list = clause.specifiers();
+                let specifiers = list
+                    .iter()
+                    .enumerate()
+                    .map(|(index, specifier)| {
+                        let Ok(specifier) = specifier else {
+                            return self.missing(list.syntax(), 2 * index);
+                        };
+                        let node = specifier.syntax();
+                        let local = match self.convert_export_name(specifier.source_name(), node, 1)
                         {
-                            Some(exported) => exported,
-                            None => return unconverted(),
-                        },
-                        None => local.clone(),
-                    };
-                    specifiers.push(ExportSpecifier {
-                        local,
-                        exported,
-                        export_kind: self.get_import_kind(specifier.type_token()),
-                        span: self.span(specifier.syntax()),
-                    });
-                }
-                let Some(source) = self.convert_module_source(clause.source()) else {
-                    return unconverted();
+                            Ok(local) => local,
+                            Err(recovered) => return recovered,
+                        };
+                        let exported = match specifier.export_as() {
+                            Some(export_as) => match self.convert_export_name(
+                                export_as.exported_name(),
+                                export_as.syntax(),
+                                1,
+                            ) {
+                                Ok(exported) => exported,
+                                Err(recovered) => return recovered,
+                            },
+                            None => local.clone(),
+                        };
+                        AnyExportSpecifier::Specifier(Box::new(ExportSpecifier {
+                            local,
+                            exported,
+                            export_kind: self.get_import_kind(specifier.type_token()),
+                            span: self.span(node),
+                        }))
+                    })
+                    .collect();
+                let source = match self.convert_module_source(clause.source(), clause.syntax(), 5) {
+                    Ok(source) => source,
+                    Err(statement) => return statement,
                 };
                 Statement::ExportNamed(Box::new(ExportNamedDeclaration {
                     declaration: None,
@@ -418,7 +451,92 @@ impl Converter<'_> {
                     span,
                 }))
             }
-            _ => unconverted(),
+            // Modules family.
+            AnyJsExportClause::JsExportFromClause(_)
+            | AnyJsExportClause::TsExportAsNamespaceClause(_)
+            | AnyJsExportClause::TsExportAssignmentClause(_)
+            | AnyJsExportClause::TsExportDeclareClause(_) => {
+                Statement::Unconverted(self.unconverted(export.syntax()))
+            }
         }
+    }
+
+    /// The declaration after `export`.
+    fn convert_declaration_clause(&self, declaration: &AnyJsDeclarationClause) -> Declaration {
+        match declaration {
+            AnyJsDeclarationClause::JsVariableDeclarationClause(clause) => {
+                self.convert_required(clause.declaration(), clause.syntax(), 0, |declaration| {
+                    Declaration::Variable(Box::new(
+                        self.convert_variable_declaration(declaration, clause.syntax()),
+                    ))
+                })
+            }
+            // Classes family.
+            AnyJsDeclarationClause::JsClassDeclaration(class) => {
+                Declaration::Class(Box::new(self.convert_class_declaration(class)))
+            }
+            // Functions family.
+            AnyJsDeclarationClause::JsFunctionDeclaration(function) => {
+                self.convert_function_declaration(function)
+            }
+            AnyJsDeclarationClause::TsDeclareFunctionDeclaration(function) => {
+                self.convert_declare_function(function)
+            }
+            // TS declarations family.
+            AnyJsDeclarationClause::TsEnumDeclaration(declaration) => {
+                self.convert_enum(declaration)
+            }
+            AnyJsDeclarationClause::TsExternalModuleDeclaration(declaration) => {
+                self.convert_external_module(declaration)
+            }
+            AnyJsDeclarationClause::TsGlobalDeclaration(declaration) => {
+                self.convert_global(declaration)
+            }
+            AnyJsDeclarationClause::TsInterfaceDeclaration(declaration) => {
+                self.convert_interface(declaration)
+            }
+            AnyJsDeclarationClause::TsModuleDeclaration(declaration) => {
+                self.convert_module_declaration(declaration)
+            }
+            AnyJsDeclarationClause::TsTypeAliasDeclaration(declaration) => {
+                self.convert_type_alias(declaration)
+            }
+            // Modules family.
+            AnyJsDeclarationClause::TsImportEqualsDeclaration(declaration) => {
+                self.convert_import_equals(declaration)
+            }
+        }
+    }
+
+    /// The class, function or interface after `export default`.
+    fn convert_default_declaration(
+        &self,
+        declaration: &AnyJsExportDefaultDeclaration,
+    ) -> Declaration {
+        match declaration {
+            // Classes family.
+            AnyJsExportDefaultDeclaration::JsClassExportDefaultDeclaration(class) => {
+                Declaration::Class(Box::new(self.convert_class_export_default(class)))
+            }
+            // Functions family.
+            AnyJsExportDefaultDeclaration::JsFunctionExportDefaultDeclaration(function) => {
+                self.convert_function_export_default(function)
+            }
+            AnyJsExportDefaultDeclaration::TsDeclareFunctionExportDefaultDeclaration(function) => {
+                self.convert_declare_function_export_default(function)
+            }
+            // TS declarations family.
+            AnyJsExportDefaultDeclaration::TsInterfaceDeclaration(declaration) => {
+                self.convert_interface(declaration)
+            }
+        }
+    }
+
+    /// `import a = require("b")` or `import a = b.c`.
+    pub(super) fn convert_import_equals(
+        &self,
+        declaration: &TsImportEqualsDeclaration,
+    ) -> Declaration {
+        Declaration::Unconverted(self.unconverted(declaration.syntax()))
     }
 }

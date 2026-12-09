@@ -3,7 +3,7 @@
 use biome_js_syntax::numbers::{
     canonicalize_js_bigint_literal, parse_js_number_with_single_rounding,
 };
-use biome_js_syntax::{AnyJsLiteralExpression, JsSyntaxToken};
+use biome_js_syntax::{AnyJsLiteralExpression, JsSyntaxToken, JsTemplateExpression};
 use biome_rowan::AstNode;
 
 use super::Converter;
@@ -13,7 +13,7 @@ use crate::estree::values::{Span, Text};
 impl Converter<'_> {
     pub(super) fn convert_literal(&self, literal: &AnyJsLiteralExpression) -> Expression {
         let Ok(token) = literal.value_token() else {
-            return Expression::Unconverted(self.missing(literal.syntax()));
+            return self.missing(literal.syntax(), 0);
         };
         let raw = self.token_text(&token);
         let span = self.token_span(&token);
@@ -63,6 +63,11 @@ impl Converter<'_> {
                 }))
             }
         }
+    }
+
+    /// A template literal, or a tagged template when it has a tag.
+    pub(super) fn convert_template_literal(&self, template: &JsTemplateExpression) -> Expression {
+        Expression::Unconverted(self.unconverted(template.syntax()))
     }
 
     /// A string literal from its token. The value is a slice of the file

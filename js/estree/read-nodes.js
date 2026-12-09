@@ -19,10 +19,10 @@ import {
 export function readClassDeclaration() {
   const decorators = readList(readDecorator);
   const id = readU8() === 0 ? null : readIdentifier();
-  const typeParameters = readU8() === 0 ? null : readTsPlaceholder();
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
   const superClass = readU8() === 0 ? null : readExpression();
-  const superTypeArguments = readU8() === 0 ? null : readTsPlaceholder();
-  const implements_ = readList(readTsPlaceholder);
+  const superTypeArguments = readU8() === 0 ? null : readTsTypeParameterInstantiation();
+  const implements_ = readList(readTsType);
   const body = readClassBody();
   const abstract = readBool();
   const declare = readBool();
@@ -45,6 +45,8 @@ export function readClassElement() {
     case 0:
       return readGlimmerTemplate();
     case 1:
+      return readRecoveredClassElement();
+    case 2:
       return readUnconverted();
     default:
       throw new Error("Unknown ClassElement in the transfer buffer");
@@ -56,6 +58,31 @@ export function readDecorator() {
   const start = readU32();
   const end = readU32();
   return { type: "Decorator", expression, start, end };
+}
+
+export function readComment() {
+  switch (readU8()) {
+    case 0:
+      return readLineComment();
+    case 1:
+      return readBlockComment();
+    default:
+      throw new Error("Unknown Comment in the transfer buffer");
+  }
+}
+
+export function readLineComment() {
+  const value = readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "Line", value, start, end };
+}
+
+export function readBlockComment() {
+  const value = readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "Block", value, start, end };
 }
 
 export function readExpression() {
@@ -77,9 +104,24 @@ export function readExpression() {
     case 7:
       return readGlimmerTemplate();
     case 8:
+      return readRecoveredIdentifier();
+    case 9:
+      return readRecoveredSequence();
+    case 10:
       return readUnconverted();
     default:
       throw new Error("Unknown Expression in the transfer buffer");
+  }
+}
+
+export function readObjectMember() {
+  switch (readU8()) {
+    case 0:
+      return readRecoveredSpread();
+    case 1:
+      return readUnconverted();
+    default:
+      throw new Error("Unknown ObjectMember in the transfer buffer");
   }
 }
 
@@ -573,6 +615,8 @@ export function readImportDeclarationSpecifier() {
     case 2:
       return readImportNamespaceSpecifier();
     case 3:
+      return readRecoveredImportSpecifier();
+    case 4:
       return readUnconverted();
     default:
       throw new Error("Unknown ImportDeclarationSpecifier in the transfer buffer");
@@ -625,7 +669,7 @@ export function readModuleExportName() {
 
 export function readExportNamedDeclaration() {
   const declaration = readU8() === 0 ? null : readDeclaration();
-  const specifiers = readList(readExportSpecifier);
+  const specifiers = readList(readAnyExportSpecifier);
   const source = readU8() === 0 ? null : readStringLiteral();
   const exportKind = readString();
   const attributes = readList(readImportAttribute);
@@ -634,6 +678,17 @@ export function readExportNamedDeclaration() {
   return isTs
     ? { type: "ExportNamedDeclaration", declaration, specifiers, source, exportKind, attributes, start, end }
     : { type: "ExportNamedDeclaration", declaration, specifiers, source, attributes, start, end };
+}
+
+export function readAnyExportSpecifier() {
+  switch (readU8()) {
+    case 0:
+      return readExportSpecifier();
+    case 1:
+      return readRecoveredExportSpecifier();
+    default:
+      throw new Error("Unknown AnyExportSpecifier in the transfer buffer");
+  }
 }
 
 export function readExportSpecifier() {
@@ -660,11 +715,47 @@ export function readExportDefaultDeclaration() {
 export function readExportDefaultValue() {
   switch (readU8()) {
     case 0:
-      return readClassDeclaration();
+      return readDeclaration();
     case 1:
       return readExpression();
     default:
       throw new Error("Unknown ExportDefaultValue in the transfer buffer");
+  }
+}
+
+export function readIdentifier() {
+  const decorators = readList(readDecorator);
+  const name = readString();
+  const optional = readBool();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "Identifier", decorators, name, optional, typeAnnotation, start, end }
+    : { type: "Identifier", name, start, end };
+}
+
+export function readPattern() {
+  switch (readU8()) {
+    case 0:
+      return readIdentifier();
+    case 1:
+      return readRecoveredIdentifier();
+    case 2:
+      return readUnconverted();
+    default:
+      throw new Error("Unknown Pattern in the transfer buffer");
+  }
+}
+
+export function readAssignmentTarget() {
+  switch (readU8()) {
+    case 0:
+      return readRecoveredIdentifier();
+    case 1:
+      return readUnconverted();
+    default:
+      throw new Error("Unknown AssignmentTarget in the transfer buffer");
   }
 }
 
@@ -692,6 +783,95 @@ export function readDirective() {
   return { type: "ExpressionStatement", expression, directive, start, end };
 }
 
+export function readRecoveredIdentifier() {
+  const decorators = readList(readDecorator);
+  const name = readString();
+  const optional = readBool();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const recovered = readString();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "Identifier", decorators, name, optional, typeAnnotation, recovered, start, end }
+    : { type: "Identifier", name, recovered, start, end };
+}
+
+export function readRecoveredStatement() {
+  const expression = readRecoveredIdentifier();
+  const directive = readU8() === 0 ? null : readString();
+  const recovered = readString();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "ExpressionStatement", expression, directive, recovered, start, end }
+    : { type: "ExpressionStatement", expression, recovered, start, end };
+}
+
+export function readRecoveredBlock() {
+  const body = readList(readStatement);
+  const recovered = readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "BlockStatement", body, recovered, start, end };
+}
+
+export function readRecoveredSequence() {
+  const expressions = readList(readExpression);
+  const recovered = readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "SequenceExpression", expressions, recovered, start, end };
+}
+
+export function readRecoveredSpread() {
+  const argument = readExpression();
+  const recovered = readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "SpreadElement", argument, recovered, start, end };
+}
+
+export function readRecoveredClassElement() {
+  const body = readList(readStatement);
+  const recovered = readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "StaticBlock", body, recovered, start, end };
+}
+
+export function readRecoveredTsType() {
+  const typeName = readRecoveredIdentifier();
+  const typeArguments = readU8() === 0 ? null : readTsTypeParameterInstantiation();
+  const recovered = readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTypeReference", typeName, typeArguments, recovered, start, end };
+}
+
+export function readRecoveredImportSpecifier() {
+  const imported = readRecoveredIdentifier();
+  const local = readRecoveredIdentifier();
+  const importKind = readString();
+  const recovered = readString();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "ImportSpecifier", imported, local, importKind, recovered, start, end }
+    : { type: "ImportSpecifier", imported, local, recovered, start, end };
+}
+
+export function readRecoveredExportSpecifier() {
+  const local = readRecoveredIdentifier();
+  const exported = readRecoveredIdentifier();
+  const exportKind = readString();
+  const recovered = readString();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "ExportSpecifier", local, exported, exportKind, recovered, start, end }
+    : { type: "ExportSpecifier", local, exported, recovered, start, end };
+}
+
 export function readStatement() {
   switch (readU8()) {
     case 0:
@@ -699,18 +879,20 @@ export function readStatement() {
     case 1:
       return readDirective();
     case 2:
-      return readVariableDeclaration();
+      return readDeclaration();
     case 3:
-      return readClassDeclaration();
-    case 4:
       return readImportDeclaration();
-    case 5:
+    case 4:
       return readExportNamedDeclaration();
-    case 6:
+    case 5:
       return readExportDefaultDeclaration();
-    case 7:
+    case 6:
       return readGlimmerTemplate();
+    case 7:
+      return readRecoveredStatement();
     case 8:
+      return readRecoveredBlock();
+    case 9:
       return readUnconverted();
     default:
       throw new Error("Unknown Statement in the transfer buffer");
@@ -734,6 +916,8 @@ export function readDeclaration() {
     case 1:
       return readClassDeclaration();
     case 2:
+      return readRecoveredStatement();
+    case 3:
       return readUnconverted();
     default:
       throw new Error("Unknown Declaration in the transfer buffer");
@@ -762,43 +946,48 @@ export function readVariableDeclarator() {
     : { type: "VariableDeclarator", id, init, start, end };
 }
 
-export function readPattern() {
-  switch (readU8()) {
-    case 0:
-      return readIdentifier();
-    case 1:
-      return readUnconverted();
-    default:
-      throw new Error("Unknown Pattern in the transfer buffer");
-  }
-}
-
-export function readIdentifier() {
-  const decorators = readList(readDecorator);
-  const name = readString();
-  const optional = readBool();
-  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
-  const start = readU32();
-  const end = readU32();
-  return isTs
-    ? { type: "Identifier", decorators, name, optional, typeAnnotation, start, end }
-    : { type: "Identifier", name, start, end };
-}
-
 export function readTsTypeAnnotation() {
-  const typeAnnotation = readTsPlaceholder();
+  const typeAnnotation = readTsType();
   const start = readU32();
   const end = readU32();
   return { type: "TSTypeAnnotation", typeAnnotation, start, end };
 }
 
-export function readTsPlaceholder() {
+export function readTsType() {
   switch (readU8()) {
     case 0:
+      return readRecoveredTsType();
+    case 1:
       return readUnconverted();
     default:
-      throw new Error("Unknown TsPlaceholder in the transfer buffer");
+      throw new Error("Unknown TsType in the transfer buffer");
   }
+}
+
+export function readTsTypeParameterDeclaration() {
+  const params = readList(readTsTypeParameter);
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTypeParameterDeclaration", params, start, end };
+}
+
+export function readTsTypeParameter() {
+  const name = readPattern();
+  const constraint = readU8() === 0 ? null : readTsType();
+  const default_ = readU8() === 0 ? null : readTsType();
+  const in_ = readBool();
+  const out = readBool();
+  const const_ = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTypeParameter", name, constraint, default: default_, in: in_, out, const: const_, start, end };
+}
+
+export function readTsTypeParameterInstantiation() {
+  const params = readList(readTsType);
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTypeParameterInstantiation", params, start, end };
 }
 
 export function readUnconverted() {

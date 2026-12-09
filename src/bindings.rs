@@ -214,8 +214,8 @@ pub fn parse_file_js(source: &JsString, typescript: bool) -> u32 {
         FileKind::Gjs
     };
     let file = parse_file(&source, kind);
-    let program = convert_file(&file, &source);
-    store_transfer_buffer(encode_file(&program, &file.errors, &source))
+    let converted = convert_file(&file, &source);
+    store_transfer_buffer(encode_file(&converted, &file.errors, &source))
 }
 
 /// Keeps a buffer until `freeTransferBuffer` is called, and returns its

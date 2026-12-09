@@ -1,9 +1,10 @@
 //! Classes and decorators.
 
 use biome_js_syntax::{
-    AnyJsBinding, AnyJsClassMember, AnyJsDecorator, JsClassDeclaration,
-    JsClassExportDefaultDeclaration, JsClassMemberList, JsDecoratorList, JsExtendsClause,
-    JsSyntaxNode, JsSyntaxToken, TsImplementsClause, TsTypeParameters,
+    AnyJsBinding, AnyJsClassMember, AnyJsDecorator, AnyJsExpression, JsClassDeclaration,
+    JsClassExportDefaultDeclaration, JsClassExpression, JsClassMemberList, JsDecoratorList,
+    JsExtendsClause, JsSyntaxNode, JsSyntaxToken, TsImplementsClause, TsPropertyParameter,
+    TsTypeParameters,
 };
 use biome_rowan::{AstNode, AstNodeList, AstSeparatedList, SyntaxResult};
 
@@ -63,10 +64,10 @@ impl Converter<'_> {
         let span = self.span(&parts.node);
         let (super_class, super_type_arguments) = match &parts.extends_clause {
             Some(clause) => (
-                Some(self.convert_required_expression(clause.super_class(), clause.syntax())),
-                clause.type_arguments().map(|arguments| {
-                    TsPlaceholder::Unconverted(self.unconverted(arguments.syntax()))
-                }),
+                Some(self.convert_required_expression(clause.super_class(), clause.syntax(), 1)),
+                clause
+                    .type_arguments()
+                    .map(|arguments| self.convert_type_arguments(&arguments)),
             ),
             None => (None, None),
         };
@@ -75,7 +76,7 @@ impl Converter<'_> {
             .iter()
             .flat_map(|clause| clause.types().iter())
             .filter_map(Result::ok)
-            .map(|ty| TsPlaceholder::Unconverted(self.unconverted(ty.syntax())))
+            .map(|ty| TsType::Unconverted(self.unconverted(ty.syntax())))
             .collect();
         // Biome has no node for the body, so its span runs from `{` to `}`.
         let body_start = parts
@@ -89,9 +90,9 @@ impl Converter<'_> {
         ClassDeclaration {
             decorators: self.convert_decorators(&parts.decorators),
             id: parts.id.as_ref().and_then(|id| self.convert_binding(id)),
-            type_parameters: parts.type_parameters.map(|parameters| {
-                TsPlaceholder::Unconverted(self.unconverted(parameters.syntax()))
-            }),
+            type_parameters: parts
+                .type_parameters
+                .map(|parameters| self.convert_type_parameters(&parameters)),
             super_class,
             super_type_arguments,
             implements,
@@ -109,38 +110,81 @@ impl Converter<'_> {
     }
 
     fn convert_class_members(&self, members: &JsClassMemberList) -> Vec<ClassElement> {
-        members
-            .iter()
-            .filter_map(|member| match &member {
+        let mut elements = Vec::new();
+        for member in members.iter() {
+            match &member {
                 // ESTree has no node for a `;` between members.
-                AnyJsClassMember::JsEmptyClassMember(_) => None,
+                AnyJsClassMember::JsEmptyClassMember(_) => {}
                 AnyJsClassMember::JsGlimmerTemplate(template) => {
-                    Some(match self.convert_template(template) {
+                    elements.push(match self.convert_template(template) {
                         Some(template) => ClassElement::GlimmerTemplate(template),
                         None => ClassElement::Unconverted(self.unconverted(template.syntax())),
                     })
                 }
-                _ => Some(ClassElement::Unconverted(self.unconverted(member.syntax()))),
-            })
-            .collect()
+                // Biome also gives a bogus member for TypeScript syntax in a
+                // gjs file, such as `private get a() {}`, which oxc parses
+                // as a normal method. Its children are the whole method. The
+                // classes family decides between converting those and
+                // `push_bogus_class_members`.
+                AnyJsClassMember::JsBogusMember(_)
+                |                 AnyJsClassMember::JsConstructorClassMember(_)
+                | AnyJsClassMember::JsGetterClassMember(_)
+                | AnyJsClassMember::JsMethodClassMember(_)
+                | AnyJsClassMember::JsPropertyClassMember(_)
+                | AnyJsClassMember::JsSetterClassMember(_)
+                | AnyJsClassMember::JsStaticInitializationBlockClassMember(_)
+                | AnyJsClassMember::TsConstructorSignatureClassMember(_)
+                | AnyJsClassMember::TsGetterSignatureClassMember(_)
+                | AnyJsClassMember::TsIndexSignatureClassMember(_)
+                | AnyJsClassMember::TsInitializedPropertySignatureClassMember(_)
+                | AnyJsClassMember::TsMethodSignatureClassMember(_)
+                | AnyJsClassMember::TsPropertySignatureClassMember(_)
+                | AnyJsClassMember::TsSetterSignatureClassMember(_)
+                // Only in GritQL patterns.
+                | AnyJsClassMember::JsMetavariable(_) => {
+                    elements.push(ClassElement::Unconverted(self.unconverted(member.syntax())))
+                }
+            }
+        }
+        elements
     }
 
     pub(super) fn convert_decorators(&self, decorators: &JsDecoratorList) -> Vec<Decorator> {
         decorators
             .iter()
             .map(|decorator| {
-                let expression = match decorator.expression() {
-                    Ok(AnyJsDecorator::JsIdentifierExpression(identifier)) => {
-                        self.convert_expression(&identifier.into())
-                    }
-                    Ok(other) => Expression::Unconverted(self.unconverted(other.syntax())),
-                    Err(_) => Expression::Unconverted(self.missing(decorator.syntax())),
-                };
+                let expression = self.convert_required(
+                    decorator.expression(),
+                    decorator.syntax(),
+                    1,
+                    |expression| self.convert_expression(&get_decorator_expression(expression)),
+                );
                 Decorator {
                     expression,
                     span: self.span(decorator.syntax()),
                 }
             })
             .collect()
+    }
+
+    pub(super) fn convert_class_expression(&self, class: &JsClassExpression) -> Expression {
+        Expression::Unconverted(self.unconverted(class.syntax()))
+    }
+
+    /// A constructor parameter with a modifier, such as `private a`.
+    #[expect(dead_code, reason = "the functions family calls it for constructors")]
+    pub(super) fn convert_property_parameter(&self, parameter: &TsPropertyParameter) -> Pattern {
+        Pattern::Unconverted(self.unconverted(parameter.syntax()))
+    }
+}
+
+/// The expression after `@`, which Biome reads as one of a few kinds.
+fn get_decorator_expression(decorator: &AnyJsDecorator) -> AnyJsExpression {
+    match decorator.clone() {
+        AnyJsDecorator::JsBogusExpression(expression) => expression.into(),
+        AnyJsDecorator::JsCallExpression(expression) => expression.into(),
+        AnyJsDecorator::JsIdentifierExpression(expression) => expression.into(),
+        AnyJsDecorator::JsParenthesizedExpression(expression) => expression.into(),
+        AnyJsDecorator::JsStaticMemberExpression(expression) => expression.into(),
     }
 }

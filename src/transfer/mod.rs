@@ -41,6 +41,9 @@ mod errors;
 mod estree;
 mod offsets;
 mod spans;
+// It has a writer for every ESTree type, including types that no converter
+// builds yet.
+#[allow(dead_code)]
 mod write_estree;
 mod write_nodes;
 mod writer;

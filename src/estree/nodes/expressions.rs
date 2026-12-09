@@ -2,7 +2,8 @@
 
 use super::{
     BigIntLiteral, BooleanLiteral, GlimmerTemplate, Identifier, NullLiteral, NumericLiteral,
-    RegExpLiteral, StringLiteral, Unconverted,
+    RecoveredIdentifier, RecoveredSequence, RecoveredSpread, RegExpLiteral, StringLiteral,
+    Unconverted,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -15,5 +16,20 @@ pub enum Expression {
     RegExp(Box<RegExpLiteral>),
     BigInt(Box<BigIntLiteral>),
     GlimmerTemplate(Box<GlimmerTemplate>),
+    // Expressions family: add variants here.
+    // Literals family: add variants here.
+    // Functions family: add variants here.
+    // Classes family: add variants here.
+    // TS types family: add variants here.
+    Recovered(Box<RecoveredIdentifier>),
+    RecoveredSequence(Box<RecoveredSequence>),
+    Unconverted(Box<Unconverted>),
+}
+
+/// An item of an object expression's `properties`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ObjectMember {
+    // Expressions family: add variants here.
+    Recovered(Box<RecoveredSpread>),
     Unconverted(Box<Unconverted>),
 }

@@ -13,7 +13,7 @@ import {
   parseFile as parseFileInWasm,
 } from "../wasm.js";
 import generatedGlimmerVisitorKeys from "./glimmer-visitor-keys.js";
-import { readProgram } from "./read-nodes.js";
+import { readComment, readProgram } from "./read-nodes.js";
 import { finishFile, startFile } from "./reader.js";
 
 /**
@@ -48,12 +48,14 @@ export function parseFile(source, options = {}) {
   const typescript = isTypeScript(options.filename ?? "");
   const address = parseFileInWasm(source, typescript);
   let program;
+  let comments;
   let errors;
   let templates;
   try {
     startReading(memory.buffer, address, { source });
     startFile(typescript);
     program = readProgram();
+    comments = readList(readComment);
     errors = readList(readSyntaxError);
   } finally {
     templates = finishFile();
@@ -67,7 +69,7 @@ export function parseFile(source, options = {}) {
   return {
     type: "File",
     program,
-    comments: [],
+    comments,
     errors,
     start: program.start,
     end: program.end,

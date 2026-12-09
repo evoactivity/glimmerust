@@ -36,24 +36,46 @@
 //! - `assign_if_some` adds the property only when it is not `None`.
 //! - `skip` leaves the field out of the transfer.
 //!
-//! [Unconverted] stands for a Biome node that has no conversion yet.
+//! [Unconverted] stands for a Biome node that has no conversion yet. The
+//! structs in `recovery.rs` stand for the children that Biome could not
+//! parse.
+//!
+//! Each family of nodes has its own file. The enums that several families
+//! add variants to have a comment line per family where its variants go, so
+//! that merges touch different lines. Variant order is the order of the
+//! tags in the transfer buffer, which `pnpm codegen` follows.
 
 mod classes;
+mod comments;
 mod expressions;
+mod functions;
 mod glimmer;
 mod literals;
 mod modules;
+mod patterns;
 mod program;
+mod recovery;
 mod statements;
-mod typescript;
+mod ts_declarations;
+mod ts_types;
 mod unconverted;
 
 pub use classes::*;
+pub use comments::*;
 pub use expressions::*;
+#[expect(unused_imports, reason = "the functions family adds its nodes there")]
+pub use functions::*;
 pub use glimmer::*;
 pub use literals::*;
 pub use modules::*;
+pub use patterns::*;
 pub use program::*;
+pub use recovery::*;
 pub use statements::*;
-pub use typescript::*;
+#[expect(
+    unused_imports,
+    reason = "the TS declarations family adds its nodes there"
+)]
+pub use ts_declarations::*;
+pub use ts_types::*;
 pub use unconverted::*;

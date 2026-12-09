@@ -143,11 +143,46 @@ describe("parseFile", function () {
     const template = file.program.body[1].declarations[0].init;
     expect(template.errors[0]).to.equal(file.templateErrors[0]);
     expect(file.program.body[0].declarations[0].init).to.deep.equal({
-      type: "Unconverted",
-      biomeKind: "MISSING",
+      type: "Identifier",
+      name: "",
+      recovered: "missing",
       start: 7,
       end: 7,
     });
+  });
+
+  it("gives stand-ins for broken code and keeps the templates in it", function () {
+    const source = "@ class A { <template>x</template> }\nlet a: = 1;";
+    const file = parseFile(source, { filename: "a.gts" });
+    const [template, statement, declaration] = file.program.body;
+    expect(template.type).to.equal("GlimmerTemplate");
+    expect(template.contents).to.equal("x");
+    expect(statement).to.deep.equal({
+      type: "ExpressionStatement",
+      expression: {
+        type: "Identifier",
+        decorators: [],
+        name: "",
+        optional: false,
+        typeAnnotation: null,
+        recovered: "bogus",
+        start: 0,
+        end: 36,
+      },
+      directive: null,
+      recovered: "bogus",
+      start: 0,
+      end: 36,
+    });
+    const annotation = declaration.declarations[0].id.typeAnnotation;
+    expect(annotation.typeAnnotation).to.deep.include({
+      type: "TSTypeReference",
+      typeArguments: null,
+      recovered: "missing",
+      start: 43,
+      end: 43,
+    });
+    expect(file.comments).to.deep.equal([]);
   });
 
   it("marks nodes it cannot convert yet", function () {

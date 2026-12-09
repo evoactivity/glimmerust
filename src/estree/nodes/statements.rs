@@ -1,8 +1,8 @@
 //! Statements and declarations.
 
 use super::{
-    ClassDeclaration, Decorator, Directive, ExportDefaultDeclaration, ExportNamedDeclaration,
-    Expression, GlimmerTemplate, ImportDeclaration, TsTypeAnnotation, Unconverted,
+    ClassDeclaration, Directive, ExportDefaultDeclaration, ExportNamedDeclaration, Expression,
+    GlimmerTemplate, ImportDeclaration, Pattern, RecoveredBlock, RecoveredStatement, Unconverted,
 };
 use crate::estree::values::{Span, Text};
 
@@ -11,14 +11,17 @@ use crate::estree::values::{Span, Text};
 pub enum Statement {
     Expression(Box<ExpressionStatement>),
     Directive(Box<Directive>),
-    Variable(Box<VariableDeclaration>),
-    Class(Box<ClassDeclaration>),
+    Declaration(Declaration),
     Import(Box<ImportDeclaration>),
     ExportNamed(Box<ExportNamedDeclaration>),
     ExportDefault(Box<ExportDefaultDeclaration>),
     /// A template that is a whole statement. ember-estree gives the
     /// template in place of its expression statement.
     GlimmerTemplate(Box<GlimmerTemplate>),
+    // Statements family: add variants here.
+    // Modules family: add variants here.
+    Recovered(Box<RecoveredStatement>),
+    RecoveredBlock(Box<RecoveredBlock>),
     Unconverted(Box<Unconverted>),
 }
 
@@ -32,11 +35,15 @@ pub struct ExpressionStatement {
     pub span: Span,
 }
 
-/// A declaration that `export` can come before.
+/// A declaration, which can be a statement or come after `export`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Declaration {
     Variable(Box<VariableDeclaration>),
     Class(Box<ClassDeclaration>),
+    // Functions family: add variants here.
+    // TS declarations family: add variants here.
+    // Modules family: add variants here.
+    Recovered(Box<RecoveredStatement>),
     Unconverted(Box<Unconverted>),
 }
 
@@ -56,26 +63,5 @@ pub struct VariableDeclarator {
     pub init: Option<Expression>,
     #[cfg_attr(any(), transfer(ts))]
     pub definite: bool,
-    pub span: Span,
-}
-
-/// A binding target, such as the `id` of a variable declarator.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Pattern {
-    Identifier(Box<Identifier>),
-    Unconverted(Box<Unconverted>),
-}
-
-/// An identifier in any position: a binding, a reference or a property
-/// name.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Identifier {
-    #[cfg_attr(any(), transfer(ts))]
-    pub decorators: Vec<Decorator>,
-    pub name: Text,
-    #[cfg_attr(any(), transfer(ts))]
-    pub optional: bool,
-    #[cfg_attr(any(), transfer(ts))]
-    pub type_annotation: Option<Box<TsTypeAnnotation>>,
     pub span: Span,
 }

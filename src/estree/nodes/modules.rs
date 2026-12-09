@@ -1,6 +1,9 @@
 //! Imports and exports.
 
-use super::{ClassDeclaration, Declaration, Expression, Identifier, StringLiteral, Unconverted};
+use super::{
+    Declaration, Expression, Identifier, RecoveredExportSpecifier, RecoveredImportSpecifier,
+    StringLiteral, Unconverted,
+};
 use crate::estree::values::{Span, Text};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -21,6 +24,7 @@ pub enum ImportDeclarationSpecifier {
     Named(Box<ImportSpecifier>),
     Default(Box<ImportDefaultSpecifier>),
     Namespace(Box<ImportNamespaceSpecifier>),
+    Recovered(Box<RecoveredImportSpecifier>),
     Unconverted(Box<Unconverted>),
 }
 
@@ -63,12 +67,19 @@ pub enum ModuleExportName {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExportNamedDeclaration {
     pub declaration: Option<Declaration>,
-    pub specifiers: Vec<ExportSpecifier>,
+    pub specifiers: Vec<AnyExportSpecifier>,
     pub source: Option<StringLiteral>,
     #[cfg_attr(any(), transfer(ts))]
     pub export_kind: Text,
     pub attributes: Vec<ImportAttribute>,
     pub span: Span,
+}
+
+/// An item of an export's `specifiers`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AnyExportSpecifier {
+    Specifier(Box<ExportSpecifier>),
+    Recovered(Box<RecoveredExportSpecifier>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -90,6 +101,7 @@ pub struct ExportDefaultDeclaration {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ExportDefaultValue {
-    Class(Box<ClassDeclaration>),
+    /// A class, function or interface, whose `id` can be `None`.
+    Declaration(Declaration),
     Expression(Expression),
 }

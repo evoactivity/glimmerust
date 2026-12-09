@@ -20,7 +20,7 @@ pub(super) fn write_class_declaration(writer: &mut Writer, node: &ClassDeclarati
     match &node.type_parameters {
         Some(value) => {
             writer.write_u8(1);
-            write_ts_placeholder(writer, value);
+            write_ts_type_parameter_declaration(writer, value);
         }
         None => writer.write_u8(0),
     }
@@ -34,13 +34,13 @@ pub(super) fn write_class_declaration(writer: &mut Writer, node: &ClassDeclarati
     match &node.super_type_arguments {
         Some(value) => {
             writer.write_u8(1);
-            write_ts_placeholder(writer, value);
+            write_ts_type_parameter_instantiation(writer, value);
         }
         None => writer.write_u8(0),
     }
     writer.write_length(node.implements.len());
     for item in &node.implements {
-        write_ts_placeholder(writer, item);
+        write_ts_type(writer, item);
     }
     write_class_body(writer, &node.body);
     writer.write_bool(node.r#abstract);
@@ -62,8 +62,12 @@ pub(super) fn write_class_element(writer: &mut Writer, node: &ClassElement) {
             writer.write_u8(0);
             write_glimmer_template(writer, value);
         }
-        ClassElement::Unconverted(value) => {
+        ClassElement::Recovered(value) => {
             writer.write_u8(1);
+            write_recovered_class_element(writer, value);
+        }
+        ClassElement::Unconverted(value) => {
+            writer.write_u8(2);
             write_unconverted(writer, value);
         }
     }
@@ -71,6 +75,29 @@ pub(super) fn write_class_element(writer: &mut Writer, node: &ClassElement) {
 
 pub(super) fn write_decorator(writer: &mut Writer, node: &Decorator) {
     write_expression(writer, &node.expression);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_comment(writer: &mut Writer, node: &Comment) {
+    match node {
+        Comment::Line(value) => {
+            writer.write_u8(0);
+            write_line_comment(writer, value);
+        }
+        Comment::Block(value) => {
+            writer.write_u8(1);
+            write_block_comment(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_line_comment(writer: &mut Writer, node: &LineComment) {
+    writer.write_text(&node.value);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_block_comment(writer: &mut Writer, node: &BlockComment) {
+    writer.write_text(&node.value);
     writer.write_file_span(&node.span);
 }
 
@@ -108,8 +135,29 @@ pub(super) fn write_expression(writer: &mut Writer, node: &Expression) {
             writer.write_u8(7);
             write_glimmer_template(writer, value);
         }
-        Expression::Unconverted(value) => {
+        Expression::Recovered(value) => {
             writer.write_u8(8);
+            write_recovered_identifier(writer, value);
+        }
+        Expression::RecoveredSequence(value) => {
+            writer.write_u8(9);
+            write_recovered_sequence(writer, value);
+        }
+        Expression::Unconverted(value) => {
+            writer.write_u8(10);
+            write_unconverted(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_object_member(writer: &mut Writer, node: &ObjectMember) {
+    match node {
+        ObjectMember::Recovered(value) => {
+            writer.write_u8(0);
+            write_recovered_spread(writer, value);
+        }
+        ObjectMember::Unconverted(value) => {
+            writer.write_u8(1);
             write_unconverted(writer, value);
         }
     }
@@ -635,8 +683,12 @@ pub(super) fn write_import_declaration_specifier(
             writer.write_u8(2);
             write_import_namespace_specifier(writer, value);
         }
-        ImportDeclarationSpecifier::Unconverted(value) => {
+        ImportDeclarationSpecifier::Recovered(value) => {
             writer.write_u8(3);
+            write_recovered_import_specifier(writer, value);
+        }
+        ImportDeclarationSpecifier::Unconverted(value) => {
+            writer.write_u8(4);
             write_unconverted(writer, value);
         }
     }
@@ -691,7 +743,7 @@ pub(super) fn write_export_named_declaration(writer: &mut Writer, node: &ExportN
     }
     writer.write_length(node.specifiers.len());
     for item in &node.specifiers {
-        write_export_specifier(writer, item);
+        write_any_export_specifier(writer, item);
     }
     match &node.source {
         Some(value) => {
@@ -706,6 +758,19 @@ pub(super) fn write_export_named_declaration(writer: &mut Writer, node: &ExportN
         write_import_attribute(writer, item);
     }
     writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_any_export_specifier(writer: &mut Writer, node: &AnyExportSpecifier) {
+    match node {
+        AnyExportSpecifier::Specifier(value) => {
+            writer.write_u8(0);
+            write_export_specifier(writer, value);
+        }
+        AnyExportSpecifier::Recovered(value) => {
+            writer.write_u8(1);
+            write_recovered_export_specifier(writer, value);
+        }
+    }
 }
 
 pub(super) fn write_export_specifier(writer: &mut Writer, node: &ExportSpecifier) {
@@ -726,13 +791,60 @@ pub(super) fn write_export_default_declaration(
 
 pub(super) fn write_export_default_value(writer: &mut Writer, node: &ExportDefaultValue) {
     match node {
-        ExportDefaultValue::Class(value) => {
+        ExportDefaultValue::Declaration(value) => {
             writer.write_u8(0);
-            write_class_declaration(writer, value);
+            write_declaration(writer, value);
         }
         ExportDefaultValue::Expression(value) => {
             writer.write_u8(1);
             write_expression(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_identifier(writer: &mut Writer, node: &Identifier) {
+    writer.write_length(node.decorators.len());
+    for item in &node.decorators {
+        write_decorator(writer, item);
+    }
+    writer.write_text(&node.name);
+    writer.write_bool(node.optional);
+    match &node.type_annotation {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_annotation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_pattern(writer: &mut Writer, node: &Pattern) {
+    match node {
+        Pattern::Identifier(value) => {
+            writer.write_u8(0);
+            write_identifier(writer, value);
+        }
+        Pattern::Recovered(value) => {
+            writer.write_u8(1);
+            write_recovered_identifier(writer, value);
+        }
+        Pattern::Unconverted(value) => {
+            writer.write_u8(2);
+            write_unconverted(writer, value);
+        }
+    }
+}
+
+pub(super) fn write_assignment_target(writer: &mut Writer, node: &AssignmentTarget) {
+    match node {
+        AssignmentTarget::Recovered(value) => {
+            writer.write_u8(0);
+            write_recovered_identifier(writer, value);
+        }
+        AssignmentTarget::Unconverted(value) => {
+            writer.write_u8(1);
+            write_unconverted(writer, value);
         }
     }
 }
@@ -764,6 +876,105 @@ pub(super) fn write_directive(writer: &mut Writer, node: &Directive) {
     writer.write_file_span(&node.span);
 }
 
+pub(super) fn write_recovered_identifier(writer: &mut Writer, node: &RecoveredIdentifier) {
+    writer.write_length(node.decorators.len());
+    for item in &node.decorators {
+        write_decorator(writer, item);
+    }
+    writer.write_text(&node.name);
+    writer.write_bool(node.optional);
+    match &node.type_annotation {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_annotation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_text(&node.recovered);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_recovered_statement(writer: &mut Writer, node: &RecoveredStatement) {
+    write_recovered_identifier(writer, &node.expression);
+    match &node.directive {
+        Some(value) => {
+            writer.write_u8(1);
+            writer.write_text(value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_text(&node.recovered);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_recovered_block(writer: &mut Writer, node: &RecoveredBlock) {
+    writer.write_length(node.body.len());
+    for item in &node.body {
+        write_statement(writer, item);
+    }
+    writer.write_text(&node.recovered);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_recovered_sequence(writer: &mut Writer, node: &RecoveredSequence) {
+    writer.write_length(node.expressions.len());
+    for item in &node.expressions {
+        write_expression(writer, item);
+    }
+    writer.write_text(&node.recovered);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_recovered_spread(writer: &mut Writer, node: &RecoveredSpread) {
+    write_expression(writer, &node.argument);
+    writer.write_text(&node.recovered);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_recovered_class_element(writer: &mut Writer, node: &RecoveredClassElement) {
+    writer.write_length(node.body.len());
+    for item in &node.body {
+        write_statement(writer, item);
+    }
+    writer.write_text(&node.recovered);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_recovered_ts_type(writer: &mut Writer, node: &RecoveredTsType) {
+    write_recovered_identifier(writer, &node.type_name);
+    match &node.type_arguments {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_parameter_instantiation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_text(&node.recovered);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_recovered_import_specifier(
+    writer: &mut Writer,
+    node: &RecoveredImportSpecifier,
+) {
+    write_recovered_identifier(writer, &node.imported);
+    write_recovered_identifier(writer, &node.local);
+    writer.write_text(&node.import_kind);
+    writer.write_text(&node.recovered);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_recovered_export_specifier(
+    writer: &mut Writer,
+    node: &RecoveredExportSpecifier,
+) {
+    write_recovered_identifier(writer, &node.local);
+    write_recovered_identifier(writer, &node.exported);
+    writer.write_text(&node.export_kind);
+    writer.write_text(&node.recovered);
+    writer.write_file_span(&node.span);
+}
+
 pub(super) fn write_statement(writer: &mut Writer, node: &Statement) {
     match node {
         Statement::Expression(value) => {
@@ -774,32 +985,36 @@ pub(super) fn write_statement(writer: &mut Writer, node: &Statement) {
             writer.write_u8(1);
             write_directive(writer, value);
         }
-        Statement::Variable(value) => {
+        Statement::Declaration(value) => {
             writer.write_u8(2);
-            write_variable_declaration(writer, value);
-        }
-        Statement::Class(value) => {
-            writer.write_u8(3);
-            write_class_declaration(writer, value);
+            write_declaration(writer, value);
         }
         Statement::Import(value) => {
-            writer.write_u8(4);
+            writer.write_u8(3);
             write_import_declaration(writer, value);
         }
         Statement::ExportNamed(value) => {
-            writer.write_u8(5);
+            writer.write_u8(4);
             write_export_named_declaration(writer, value);
         }
         Statement::ExportDefault(value) => {
-            writer.write_u8(6);
+            writer.write_u8(5);
             write_export_default_declaration(writer, value);
         }
         Statement::GlimmerTemplate(value) => {
-            writer.write_u8(7);
+            writer.write_u8(6);
             write_glimmer_template(writer, value);
         }
-        Statement::Unconverted(value) => {
+        Statement::Recovered(value) => {
+            writer.write_u8(7);
+            write_recovered_statement(writer, value);
+        }
+        Statement::RecoveredBlock(value) => {
             writer.write_u8(8);
+            write_recovered_block(writer, value);
+        }
+        Statement::Unconverted(value) => {
+            writer.write_u8(9);
             write_unconverted(writer, value);
         }
     }
@@ -827,8 +1042,12 @@ pub(super) fn write_declaration(writer: &mut Writer, node: &Declaration) {
             writer.write_u8(1);
             write_class_declaration(writer, value);
         }
-        Declaration::Unconverted(value) => {
+        Declaration::Recovered(value) => {
             writer.write_u8(2);
+            write_recovered_statement(writer, value);
+        }
+        Declaration::Unconverted(value) => {
+            writer.write_u8(3);
             write_unconverted(writer, value);
         }
     }
@@ -857,48 +1076,66 @@ pub(super) fn write_variable_declarator(writer: &mut Writer, node: &VariableDecl
     writer.write_file_span(&node.span);
 }
 
-pub(super) fn write_pattern(writer: &mut Writer, node: &Pattern) {
+pub(super) fn write_ts_type_annotation(writer: &mut Writer, node: &TsTypeAnnotation) {
+    write_ts_type(writer, &node.type_annotation);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_type(writer: &mut Writer, node: &TsType) {
     match node {
-        Pattern::Identifier(value) => {
+        TsType::Recovered(value) => {
             writer.write_u8(0);
-            write_identifier(writer, value);
+            write_recovered_ts_type(writer, value);
         }
-        Pattern::Unconverted(value) => {
+        TsType::Unconverted(value) => {
             writer.write_u8(1);
             write_unconverted(writer, value);
         }
     }
 }
 
-pub(super) fn write_identifier(writer: &mut Writer, node: &Identifier) {
-    writer.write_length(node.decorators.len());
-    for item in &node.decorators {
-        write_decorator(writer, item);
+pub(super) fn write_ts_type_parameter_declaration(
+    writer: &mut Writer,
+    node: &TsTypeParameterDeclaration,
+) {
+    writer.write_length(node.params.len());
+    for item in &node.params {
+        write_ts_type_parameter(writer, item);
     }
-    writer.write_text(&node.name);
-    writer.write_bool(node.optional);
-    match &node.type_annotation {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_type_parameter(writer: &mut Writer, node: &TsTypeParameter) {
+    write_pattern(writer, &node.name);
+    match &node.constraint {
         Some(value) => {
             writer.write_u8(1);
-            write_ts_type_annotation(writer, value);
+            write_ts_type(writer, value);
         }
         None => writer.write_u8(0),
     }
-    writer.write_file_span(&node.span);
-}
-
-pub(super) fn write_ts_type_annotation(writer: &mut Writer, node: &TsTypeAnnotation) {
-    write_ts_placeholder(writer, &node.type_annotation);
-    writer.write_file_span(&node.span);
-}
-
-pub(super) fn write_ts_placeholder(writer: &mut Writer, node: &TsPlaceholder) {
-    match node {
-        TsPlaceholder::Unconverted(value) => {
-            writer.write_u8(0);
-            write_unconverted(writer, value);
+    match &node.default {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type(writer, value);
         }
+        None => writer.write_u8(0),
     }
+    writer.write_bool(node.r#in);
+    writer.write_bool(node.out);
+    writer.write_bool(node.r#const);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_ts_type_parameter_instantiation(
+    writer: &mut Writer,
+    node: &TsTypeParameterInstantiation,
+) {
+    writer.write_length(node.params.len());
+    for item in &node.params {
+        write_ts_type(writer, item);
+    }
+    writer.write_file_span(&node.span);
 }
 
 pub(super) fn write_unconverted(writer: &mut Writer, node: &Unconverted) {

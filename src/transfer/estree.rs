@@ -11,12 +11,12 @@
 //!   count from 1 and columns from 0, in UTF-16 code units.
 //! - A `StripCode` is one byte, as strip flags are.
 //!
-//! The result is the `Program`, then the JavaScript syntax errors, each a
-//! message and a `Span`.
+//! The result is the `Program`, then the list of `Comment`s, then the
+//! JavaScript syntax errors, each a message and a `Span`.
 
-use super::write_estree::write_program;
+use super::write_estree::{write_comment, write_program};
 use super::writer::Writer;
-use crate::estree::{GlimmerSpan, Loc, Program, Span, Text};
+use crate::estree::{ConvertedFile, GlimmerSpan, Loc, Span, Text};
 use crate::gjs::JsSyntaxError;
 
 impl Writer<'_> {
@@ -50,9 +50,13 @@ impl Writer<'_> {
 }
 
 /// Writes a converted file into a new buffer.
-pub fn encode_file(program: &Program, errors: &[JsSyntaxError], source: &str) -> Vec<u8> {
+pub fn encode_file(file: &ConvertedFile, errors: &[JsSyntaxError], source: &str) -> Vec<u8> {
     let mut writer = Writer::new(source);
-    write_program(&mut writer, program);
+    write_program(&mut writer, &file.program);
+    writer.write_length(file.comments.len());
+    for comment in &file.comments {
+        write_comment(&mut writer, comment);
+    }
     writer.write_length(errors.len());
     for error in errors {
         writer.write_plain_string(&error.message);

@@ -19,6 +19,20 @@ impl Converter<'_> {
     ) -> Option<Box<GlimmerTemplate>> {
         let start = usize::from(template.syntax().text_trimmed_range().start());
         let index = self.file.find_tag(start)?;
+        Some(Box::new(self.convert_tag(index)))
+    }
+
+    /// The templates of the tags that start in `span`, such as those in a
+    /// bogus node, in source order.
+    pub(super) fn convert_templates_in(&self, span: Span) -> Vec<GlimmerTemplate> {
+        let tags = &self.file.tags;
+        let first = tags.partition_point(|tag| tag.start < span.start as usize);
+        let end = tags.partition_point(|tag| tag.start < span.end as usize);
+        (first..end).map(|index| self.convert_tag(index)).collect()
+    }
+
+    /// The template of `self.file.tags[index]`.
+    fn convert_tag(&self, index: usize) -> GlimmerTemplate {
         let tag = &self.file.tags[index];
         let content = &self.source[tag.content_start..tag.content_end];
         let template_converter = TemplateConverter {
@@ -26,10 +40,7 @@ impl Converter<'_> {
             content_start: tag.content_start,
             source: Source::new(content, None),
         };
-        Some(Box::new(template_converter.convert(
-            &self.file.templates[index],
-            Span::new(tag.start, tag.end),
-        )))
+        template_converter.convert(&self.file.templates[index], Span::new(tag.start, tag.end))
     }
 }
 

@@ -83,7 +83,8 @@ export interface File {
  * Parses a gjs or gts file into one ESTree tree: the JavaScript in
  * oxc-parser's shape and each template in ember-estree's shape. Nodes that
  * are not converted yet have the type `"Unconverted"`. It never throws on a
- * syntax error.
+ * syntax error. A node that stands in for a part of the code that could not
+ * be parsed has `recovered: "missing"` or `recovered: "bogus"`.
  */
 export function parseFile(source: string, options?: FileOptions): File;
 
