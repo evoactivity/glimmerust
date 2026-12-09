@@ -19,12 +19,21 @@ impl Parser<'_> {
         hash: Option<hbs::Hash>,
     ) -> Result<(Expression, Vec<Expression>, Hash)> {
         let path = match path {
-            hbs::Expression::Path(path) => Expression::Path(self.path_expression(path)?),
+            hbs::Expression::Path(path) => self.path_expression(path)?,
             hbs::Expression::SubExpression(sexpr) => {
                 Expression::SubExpression(self.sub_expression(sexpr)?)
             }
-            hbs::Expression::HashLiteral(hash) => return self.hash_literal(hash),
-            hbs::Expression::ArrayLiteral(_) => return Err(array_literal_error()),
+            // When recovering, `{{a=b}}` is read as `{{hash a=b}}`.
+            hbs::Expression::HashLiteral(literal) => {
+                self.report_hash_literal(&literal)?;
+                let hash = self.hash_from_pairs(literal.pairs, literal.loc)?;
+                return Ok((invented_path("hash"), Vec::new(), hash));
+            }
+            // When recovering, `{{[a b]}}` is read as `{{array a b}}`.
+            hbs::Expression::ArrayLiteral(literal) => {
+                self.builder.report_error(array_literal_error())?;
+                return self.accept_call_nodes_with(invented_path("array"), literal.items, None);
+            }
             literal => {
                 let (kind, value, shown) = match &literal {
                     hbs::Expression::Boolean(node) => {
@@ -49,13 +58,24 @@ impl Parser<'_> {
                         "undefined".to_owned(),
                     ),
                 };
-                return self.error(
+                // When recovering, the literal is kept as the path.
+                self.report(
                     format!("{kind} \"{shown}\" cannot be called as a sub-expression, replace ({value}) with {value}"),
                     self.span(literal.loc()),
-                );
+                )?;
+                self.accept_expression(literal)?
             }
         };
+        self.accept_call_nodes_with(path, params, hash)
+    }
 
+    /// The params and hash of a call whose path is read.
+    fn accept_call_nodes_with(
+        &mut self,
+        path: Expression,
+        params: Vec<hbs::Expression>,
+        hash: Option<hbs::Hash>,
+    ) -> Result<(Expression, Vec<Expression>, Hash)> {
         let params = params
             .into_iter()
             .map(|param| self.accept_expression(param))
@@ -78,7 +98,7 @@ impl Parser<'_> {
 
     pub(super) fn accept_expression(&mut self, expression: hbs::Expression) -> Result<Expression> {
         Ok(match expression {
-            hbs::Expression::Path(path) => Expression::Path(self.path_expression(path)?),
+            hbs::Expression::Path(path) => self.path_expression(path)?,
             hbs::Expression::SubExpression(sexpr) => {
                 Expression::SubExpression(self.sub_expression(sexpr)?)
             }
@@ -100,15 +120,37 @@ impl Parser<'_> {
             hbs::Expression::Null(loc) => Expression::Null(NullLiteral {
                 loc: self.span(loc),
             }),
-            hbs::Expression::HashLiteral(hash) => return self.hash_literal(hash),
-            hbs::Expression::ArrayLiteral(_) => return Err(array_literal_error()),
+            // When recovering, these are read as `(hash ...)` and `(array ...)`.
+            hbs::Expression::HashLiteral(literal) => {
+                self.report_hash_literal(&literal)?;
+                let loc = self.span(literal.loc);
+                let hash = self.hash_from_pairs(literal.pairs, literal.loc)?;
+                Expression::SubExpression(SubExpression {
+                    path: Box::new(invented_path("hash")),
+                    params: Vec::new(),
+                    hash,
+                    loc,
+                })
+            }
+            hbs::Expression::ArrayLiteral(literal) => {
+                self.builder.report_error(array_literal_error())?;
+                let loc = self.span(literal.loc);
+                let (path, params, hash) =
+                    self.accept_call_nodes_with(invented_path("array"), literal.items, None)?;
+                Expression::SubExpression(SubExpression {
+                    path: Box::new(path),
+                    params,
+                    hash,
+                    loc,
+                })
+            }
         })
     }
 
-    fn hash_literal<T>(&self, hash: hbs::HashLiteral) -> Result<T> {
-        self.error(
+    fn report_hash_literal(&mut self, literal: &hbs::HashLiteral) -> Result {
+        self.report(
             "Hash literals are not supported. Use named arguments (`{{helper foo=bar}}`) or the `hash` helper (`(hash foo=bar)`) instead",
-            self.span(hash.loc),
+            self.span(literal.loc),
         )
     }
 
@@ -123,8 +165,15 @@ impl Parser<'_> {
     }
 
     fn hash(&mut self, hash: hbs::Hash) -> Result<Hash> {
-        let pairs = hash
-            .pairs
+        self.hash_from_pairs(hash.pairs, hash.loc)
+    }
+
+    fn hash_from_pairs(
+        &mut self,
+        pairs: Vec<hbs::HashPair>,
+        loc: crate::source::Span,
+    ) -> Result<Hash> {
+        let pairs = pairs
             .into_iter()
             .map(|pair| {
                 Ok(HashPair {
@@ -136,47 +185,55 @@ impl Parser<'_> {
             .collect::<Result<Vec<_>>>()?;
         Ok(Hash {
             pairs,
-            loc: self.span(hash.loc),
+            loc: self.span(loc),
         })
     }
 
-    fn path_expression(&mut self, path: hbs::PathExpression) -> Result<PathExpression> {
+    // When recovering, a path Glimmer does not allow is read as the
+    // nearest path it does: `(foo).bar` as `(foo)`, `../foo/bar` and
+    // `./foo` as `foo.bar` and `foo`, and `.` as `this`.
+    fn path_expression(&mut self, path: hbs::PathExpression) -> Result<Expression> {
         let loc = self.span(path.loc);
-        let original = path.original.as_str();
-        if matches!(path.head, Some(hbs::PathHead::Expression(_))) {
-            return self.error(
+        if let Some(hbs::PathHead::Expression(head)) = path.head {
+            self.report(
                 "A path cannot start with a sub-expression. Use the `get` helper (`(get (foo) \"bar\")`) instead",
                 loc,
-            );
+            )?;
+            return self.accept_expression(*head);
         }
+        let original = path.original.as_str();
+        let all_parts = || {
+            path.parts()
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
 
         let mut parts: Vec<String> = if original.contains('/') {
-            if original.starts_with("./") {
-                return self.error(
-                    "Using \"./\" is not supported in Glimmer and unnecessary",
-                    loc,
-                );
+            let error = if original.starts_with("./") {
+                Some("Using \"./\" is not supported in Glimmer and unnecessary")
+            } else if original.starts_with("../") {
+                Some("Changing context using \"../\" is not supported in Glimmer")
+            } else if original.contains('.') {
+                Some("Mixing '.' and '/' in paths is not supported in Glimmer; use only '.' to separate property paths")
+            } else {
+                None
+            };
+            match error {
+                Some(error) => {
+                    self.report(error, loc.clone())?;
+                    all_parts()
+                }
+                None => vec![path.parts().join("/")],
             }
-            if original.starts_with("../") {
-                return self.error(
-                    "Changing context using \"../\" is not supported in Glimmer",
-                    loc,
-                );
-            }
-            if original.contains('.') {
-                return self.error(
-                    "Mixing '.' and '/' in paths is not supported in Glimmer; use only '.' to separate property paths",
-                    loc,
-                );
-            }
-            vec![path.parts().join("/")]
         } else if original == "." {
-            return self.error(
+            self.report(
                 "'.' is not a supported path in Glimmer; check for a path with a trailing '.'",
-                loc,
-            );
+                loc.clone(),
+            )?;
+            Vec::new()
         } else {
-            path.parts().into_iter().map(str::to_owned).collect()
+            all_parts()
         };
 
         // `{{this.foo}}` has the head `this`. The Handlebars tree drops it, so
@@ -199,14 +256,17 @@ impl Parser<'_> {
             })
         };
 
-        let head = if this_head {
+        let head = if original == "." {
+            PathHead::This(ThisHead { loc: loc.clone() })
+        } else if this_head {
             PathHead::This(ThisHead { loc: head_span(4) })
         } else if path.data {
             if parts.is_empty() {
-                return self.error(
+                self.report(
                     "Attempted to parse a path expression, but it was not valid. Paths beginning with @ must start with a-z.",
-                    loc,
-                );
+                    loc.clone(),
+                )?;
+                parts.push(String::new());
             }
             let head = parts.remove(0);
             PathHead::At(AtHead {
@@ -215,10 +275,15 @@ impl Parser<'_> {
             })
         } else {
             if parts.is_empty() {
-                return self.error(
+                self.report(
                     "Attempted to parse a path expression, but it was not valid. Paths must start with a-z or A-Z.",
+                    loc.clone(),
+                )?;
+                return Ok(Expression::Path(PathExpression {
+                    head: PathHead::This(ThisHead { loc: loc.clone() }),
+                    tail: Vec::new(),
                     loc,
-                );
+                }));
             }
             let head = parts.remove(0);
             PathHead::Var(VarHead {
@@ -227,12 +292,26 @@ impl Parser<'_> {
             })
         };
 
-        Ok(PathExpression {
+        Ok(Expression::Path(PathExpression {
             head,
             tail: parts,
             loc,
-        })
+        }))
     }
+}
+
+/// A path that recovery adds and that is not in the template, such as
+/// `hash` for a hash literal. Its location is synthetic, which marks it.
+fn invented_path(name: &str) -> Expression {
+    let loc = SourceSpan::synthetic(name);
+    Expression::Path(PathExpression {
+        head: PathHead::Var(VarHead {
+            name: name.to_owned(),
+            loc: loc.clone(),
+        }),
+        tail: Vec::new(),
+        loc,
+    })
 }
 
 /// Upstream has no visitor for an array literal, so it fails with a

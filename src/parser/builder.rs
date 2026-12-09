@@ -102,12 +102,35 @@ impl<'s> Builder<'s> {
         }
     }
 
-    pub(super) fn error<T>(
-        &self,
+    /// Records an error when recovering, so the caller carries on, and
+    /// returns it otherwise.
+    pub(super) fn report(
+        &mut self,
         description: impl Into<String>,
         location: SourceSpan,
-    ) -> Result<T> {
-        Err(SyntaxError::new(description, location, self.source).into())
+    ) -> Result {
+        self.report_error(SyntaxError::new(description, location, self.source).into())
+    }
+
+    pub(super) fn report_error(&mut self, error: super::ParseError) -> Result {
+        if self.recover {
+            self.errors.push(error);
+            Ok(())
+        } else {
+            Err(error)
+        }
+    }
+
+    /// Ends an element that has no end tag, after its last child, and adds
+    /// it to its parent. Only recovery does this.
+    pub(super) fn close_unclosed_element(&mut self, mut element: ElementNode) {
+        let end = element
+            .children
+            .last()
+            .map_or(element.open_tag.end(), |child| child.loc().end());
+        element.close_tag = None;
+        element.loc = element.loc.with_end(end, self.source);
+        self.append_child(Statement::Element(element));
     }
 
     /// Where the tokenizer is.

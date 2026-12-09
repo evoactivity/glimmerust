@@ -22,6 +22,18 @@ pub(super) struct Checkpoint<'a> {
     started: bool,
 }
 
+/// Which `{{else}}` tags can end a program. Only recovery uses this, as
+/// strict parsing leaves any `{{else}}` to the rule that called it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Else {
+    /// None, as at the top of the template or after an `{{else}}`.
+    NotAllowed,
+    /// `{{else}}` only, as in an inverse section such as `{{^foo}}`.
+    Plain,
+    /// `{{else}}` and `{{else if ...}}`, as in a block.
+    PlainOrChained,
+}
+
 /// How a block's closing tag turned out.
 pub(super) enum Close {
     /// `{{/name}}` with the block's own name.
@@ -72,9 +84,9 @@ impl<'a> Parser<'a> {
 
     /// Reads the next statement of a program, recovering from errors. It
     /// returns `None` where the program ends: at the end of the template,
-    /// at an `{{else}}` when `allow_inverse` is set, or at a closing tag for
+    /// at an `{{else}}` that `allowed` lets end it, or at a closing tag for
     /// a block that is open.
-    pub(super) fn recovering_statement(&mut self, allow_inverse: bool) -> Option<Statement> {
+    pub(super) fn recovering_statement(&mut self, allowed: Else) -> Option<Statement> {
         let start = self.next_start();
         let saved = self.checkpoint();
         let kind = match self.peek() {
@@ -87,10 +99,10 @@ impl<'a> Parser<'a> {
         match kind {
             T::Eof | T::RawEof => None,
             T::OpenEndBlock => self.stray_close(start),
-            T::Inverse if allow_inverse => None,
+            T::Inverse if allowed != Else::NotAllowed => None,
             // An `{{else if ...}}` whose opening tag cannot be read is
             // invalid text in the program, which carries on.
-            T::OpenInverseChain if allow_inverse => match self.open_tag() {
+            T::OpenInverseChain if allowed == Else::PlainOrChained => match self.open_tag() {
                 Ok(_) => {
                     self.rewind(saved);
                     None

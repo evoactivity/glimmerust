@@ -1204,4 +1204,15 @@ mod recovery {
             "  x\n"
         );
     }
+
+    #[test]
+    fn an_else_chain_cannot_end_an_inverse_section() {
+        // `{{else if}}` is not allowed after `{{^foo}}`, so the first error
+        // must be the one strict parsing gives at that `{{else}}`.
+        let template = "{{^a}}{{else b as |x|";
+        let (_, found) = parse_recovering(template, ParseOptions::default());
+        let strict = parse(template, ParseOptions::default());
+        assert!(strict.is_err());
+        assert_eq!(strict.err().as_ref(), found.first());
+    }
 }

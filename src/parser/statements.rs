@@ -25,14 +25,6 @@ impl<'s> Parser<'s> {
         })
     }
 
-    pub(super) fn error<T>(
-        &self,
-        description: impl Into<String>,
-        location: SourceSpan,
-    ) -> Result<T> {
-        self.builder.error(description, location)
-    }
-
     pub(super) fn parse(mut self, program: hbs::Program, locals: Vec<String>) -> Result<Template> {
         let source = self.builder.source;
         let loc = self.span(Span::new(0, source.text().len()));
@@ -51,6 +43,7 @@ impl<'s> Parser<'s> {
         // the template is complete, so `<foo` is an empty template.
         self.builder.report_pending_error_at_end(loc.end())?;
         if self.builder.recover {
+            template = self.finish_at_end(template)?;
             template.errors = Some(std::mem::take(&mut self.builder.errors));
         }
         Ok(template)
@@ -64,36 +57,85 @@ impl<'s> Parser<'s> {
         for child in body {
             self.accept_statement(child)?;
         }
-        match self.builder.element_stack.pop() {
-            Some(Parent::Element(element)) => {
-                let tag = element.path.original();
-                self.error(format!("Unclosed element `{tag}`"), element.loc)
+        loop {
+            match self.builder.element_stack.pop() {
+                // When recovering, each element left open ends with the
+                // block or template it is in.
+                Some(Parent::Element(element)) => {
+                    let tag = element.path.original();
+                    self.builder
+                        .report(format!("Unclosed element `{tag}`"), element.loc.clone())?;
+                    self.builder.close_unclosed_element(*element);
+                }
+                Some(popped) => return Ok(popped),
+                None => unreachable!("the node that was pushed is on the stack"),
             }
-            Some(popped) => Ok(popped),
-            None => unreachable!("the node that was pushed is on the stack"),
         }
     }
 
+    /// Records an error when recovering, so the caller carries on, and
+    /// returns it otherwise.
+    pub(super) fn report(
+        &mut self,
+        description: impl Into<String>,
+        location: SourceSpan,
+    ) -> Result {
+        self.builder.report(description, location)
+    }
+
+    // When recovering, decorators are read as mustaches and blocks, partials
+    // as mustaches, and partial blocks as blocks.
     fn accept_statement(&mut self, statement: hbs::Statement) -> Result {
         match statement {
-            hbs::Statement::Mustache(mustache) if mustache.decorator => self.error(
-                "Handlebars decorators are not supported",
-                self.span(mustache.loc),
-            ),
+            hbs::Statement::Mustache(mustache) if mustache.decorator => {
+                self.report(
+                    "Handlebars decorators are not supported",
+                    self.span(mustache.loc),
+                )?;
+                self.mustache_statement(mustache)
+            }
             hbs::Statement::Mustache(mustache) => self.mustache_statement(mustache),
-            hbs::Statement::Block(block) if block.decorator => self.error(
-                "Handlebars decorator blocks are not supported",
-                self.span(block.loc),
-            ),
+            hbs::Statement::Block(block) if block.decorator => {
+                self.report(
+                    "Handlebars decorator blocks are not supported",
+                    self.span(block.loc),
+                )?;
+                self.block_statement(block)
+            }
             hbs::Statement::Block(block) => self.block_statement(block),
-            hbs::Statement::Partial(partial) => self.error(
-                "Handlebars partials are not supported",
-                self.span(partial.loc),
-            ),
-            hbs::Statement::PartialBlock(partial) => self.error(
-                "Handlebars partial blocks are not supported",
-                self.span(partial.loc),
-            ),
+            hbs::Statement::Partial(partial) => {
+                self.report(
+                    "Handlebars partials are not supported",
+                    self.span(partial.loc),
+                )?;
+                self.mustache_statement(hbs::MustacheStatement {
+                    decorator: false,
+                    path: partial.name,
+                    params: partial.params,
+                    hash: partial.hash,
+                    escaped: true,
+                    strip: partial.strip,
+                    loc: partial.loc,
+                })
+            }
+            hbs::Statement::PartialBlock(partial) => {
+                self.report(
+                    "Handlebars partial blocks are not supported",
+                    self.span(partial.loc),
+                )?;
+                self.block_statement(hbs::BlockStatement {
+                    decorator: false,
+                    path: partial.name,
+                    params: partial.params,
+                    hash: partial.hash,
+                    program: Some(partial.program),
+                    inverse: None,
+                    open_strip: partial.open_strip,
+                    inverse_strip: None,
+                    close_strip: Some(partial.close_strip),
+                    loc: partial.loc,
+                })
+            }
             hbs::Statement::Content(content) => self.content_statement(content),
             hbs::Statement::Comment(comment) => self.comment_statement(comment),
             hbs::Statement::Invalid(invalid) => self.invalid_statement(invalid),
@@ -109,19 +151,39 @@ impl<'s> Parser<'s> {
             self.tokenizer.state,
             TokenizerState::Data | TokenizerState::BeforeData
         ) {
-            return self.error(
+            self.report(
                 "A block may only be used inside an HTML element or another block.",
                 loc,
-            );
+            )?;
+            // When recovering, the block is placed as its source text.
+            let text = self
+                .builder
+                .source
+                .slice(block.loc.start, block.loc.end)
+                .to_owned();
+            return self.invalid_statement(hbs::InvalidStatement {
+                text,
+                loc: block.loc,
+            });
         }
         // For an inverse section, `{{^foo}}...{{/foo}}`, the Handlebars parser
         // swaps the program and the inverse, so there is no program unless
-        // the section has an `{{else}}`.
-        let Some(program) = block.program else {
-            return self.error(
-                "Inverse sections (`{{^foo}}...{{/foo}}`) are not supported. Use `{{#unless foo}}...{{/unless}}` instead",
-                loc,
-            );
+        // the section has an `{{else}}`. When recovering, the program is
+        // empty and the section is the inverse.
+        let program = match block.program {
+            Some(program) => program,
+            None => {
+                self.report(
+                    "Inverse sections (`{{^foo}}...{{/foo}}`) are not supported. Use `{{#unless foo}}...{{/unless}}` instead",
+                    loc.clone(),
+                )?;
+                hbs::Program {
+                    body: Vec::new(),
+                    block_params: None,
+                    chained: false,
+                    loc: None,
+                }
+            }
         };
 
         let (path, params, hash) = self.accept_call_nodes(block.path, block.params, block.hash)?;
@@ -205,7 +267,7 @@ impl<'s> Parser<'s> {
             return Ok(());
         }
         if raw.path.original() == hbs::Original::String("...attributes") {
-            return self.error("Illegal use of ...attributes", loc);
+            self.report("Illegal use of ...attributes", loc.clone())?;
         }
 
         let source = self.builder.source;
@@ -234,20 +296,25 @@ impl<'s> Parser<'s> {
             }
         };
 
+        // When recovering, a mustache where Glimmer allows none is left out.
         use TokenizerState as S;
         match self.tokenizer.state {
             S::TagOpen | S::TagName | S::EndTagOpen | S::EndTagName => {
-                self.error("Cannot use mustaches in an elements tagname", mustache.loc)
+                self.report("Cannot use mustaches in an elements tagname", mustache.loc)
             }
             S::BeforeAttributeName | S::SelfClosingStartTag => {
-                self.assert_not_in_end_tag("mustaches", &mustache.loc)?;
+                if !self.allowed_in_tag("mustaches", &mustache.loc)? {
+                    return Ok(());
+                }
                 // A `/` that is not followed by `>` is ignored, as in HTML.
                 self.add_element_modifier(mustache)?;
                 self.tokenizer.transition_to(S::BeforeAttributeName);
                 Ok(())
             }
             S::AttributeName | S::AfterAttributeName => {
-                self.assert_not_in_end_tag("mustaches", &mustache.loc)?;
+                if !self.allowed_in_tag("mustaches", &mustache.loc)? {
+                    return Ok(());
+                }
                 self.builder
                     .begin_attribute_value_at(&self.tokenizer, false);
                 self.builder.finish_attribute_value_at(&self.tokenizer)?;
@@ -277,7 +344,7 @@ impl<'s> Parser<'s> {
                 self.builder.append_child(Statement::Mustache(mustache));
                 Ok(())
             }
-            state => self.error(
+            state => self.report(
                 format!(
                     "Using a Handlebars mustache when in the `{}` state is not supported",
                     state.as_str()
@@ -306,14 +373,17 @@ impl<'s> Parser<'s> {
         Ok(true)
     }
 
-    fn assert_not_in_end_tag(&self, what: &str, loc: &SourceSpan) -> Result {
+    /// Whether the tag being read can hold mustaches or comments, which an
+    /// end tag cannot. When recovering, `false` means the node is left out.
+    fn allowed_in_tag(&mut self, what: &str, loc: &SourceSpan) -> Result<bool> {
         if self.builder.current_tag_is_end_tag() {
-            return self.error(
+            self.report(
                 format!("Invalid end tag: closing tag must not contain {what}"),
                 loc.clone(),
-            );
+            )?;
+            return Ok(false);
         }
-        Ok(())
+        Ok(true)
     }
 
     fn add_element_modifier(&mut self, mustache: MustacheStatement) -> Result {
@@ -325,7 +395,8 @@ impl<'s> Parser<'s> {
                 .map(|tag| tag.name.clone())
                 .unwrap_or_default();
             let tag = format!("<{name} ... {modifier} ...");
-            return self.error(
+            // When recovering, the modifier is left out.
+            return self.report(
                 format!("In {tag}, {modifier} is not a valid modifier"),
                 mustache.loc,
             );
@@ -345,8 +416,19 @@ impl<'s> Parser<'s> {
     fn content_statement(&mut self, content: hbs::ContentStatement) -> Result {
         self.update_tokenizer_location(&content);
         let Parser { tokenizer, builder } = self;
-        tokenizer.tokenize_part(&content.value, builder)?;
-        tokenizer.flush_data(builder)
+        let result = tokenizer
+            .tokenize_part(&content.value, builder)
+            .and_then(|()| tokenizer.flush_data(builder));
+        match result {
+            // Only the tokenizer itself fails when recovering. The rest of
+            // the content is left out, and reading carries on as text.
+            Err(error) if builder.recover => {
+                builder.errors.push(error);
+                tokenizer.transition_to(TokenizerState::BeforeData);
+                Ok(())
+            }
+            result => result,
+        }
     }
 
     /// Moves the tokenizer to where the content starts, after any whitespace
@@ -377,7 +459,9 @@ impl<'s> Parser<'s> {
         use TokenizerState as S;
         match self.tokenizer.state {
             S::BeforeAttributeName | S::AfterAttributeName => {
-                self.assert_not_in_end_tag("Handlebars comments", &comment.loc)?;
+                if !self.allowed_in_tag("Handlebars comments", &comment.loc)? {
+                    return Ok(());
+                }
                 if let Some(tag) = self.builder.current_start_tag() {
                     tag.comments.push(comment);
                 }
@@ -388,7 +472,7 @@ impl<'s> Parser<'s> {
                     .append_child(Statement::MustacheComment(comment));
                 Ok(())
             }
-            state => self.error(
+            state => self.report(
                 format!(
                     "Using a Handlebars comment when in the `{}` state is not supported",
                     state.as_str()

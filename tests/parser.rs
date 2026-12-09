@@ -255,6 +255,26 @@ mod upstream_errors {
             }
         }
     }
+
+    #[test]
+    fn recover_with_the_same_first_error() {
+        for (test, template, module_name, _) in CASES {
+            let strict = error_message(template, *module_name);
+            let options = PreprocessOptions {
+                module_name: module_name.map(|name| (*name).to_owned()),
+                recover: true,
+                ..Default::default()
+            };
+            let ast =
+                preprocess(template, &options).unwrap_or_else(|error| panic!("{test}: {error}"));
+            let errors = ast.errors.unwrap_or_default();
+            assert_eq!(
+                errors.first().map(ParseError::message),
+                Some(strict),
+                "{test}"
+            );
+        }
+    }
 }
 
 mod tree {
@@ -545,5 +565,267 @@ mod details {
         };
         let error = preprocess("{{foo [1]}}", &options).unwrap_err();
         assert!(matches!(error, ParseError::Unsupported(_)), "{error:?}");
+    }
+}
+
+mod recovery {
+    //! Templates with errors, read with `recover: true`.
+    use super::*;
+
+    fn recover(template: &str) -> (Template, Vec<String>) {
+        let options = PreprocessOptions {
+            recover: true,
+            ..Default::default()
+        };
+        let mut ast = preprocess(template, &options)
+            .unwrap_or_else(|error| panic!("{template:?} failed: {error}"));
+        let errors = ast
+            .errors
+            .take()
+            .unwrap_or_default()
+            .iter()
+            .map(|error| {
+                let message = error.message();
+                message.split(':').next().unwrap_or_default().to_owned()
+            })
+            .collect();
+        (ast, errors)
+    }
+
+    /// Checks the outline of the recovered tree and the start of each error.
+    fn recovers(template: &str, expected: &str, errors: &[&str]) {
+        let (ast, found) = recover(template);
+        assert_eq!(outline(&ast), expected, "{template:?}");
+        assert_eq!(found, errors, "{template:?}");
+    }
+
+    #[test]
+    fn a_valid_template_has_an_empty_error_list() {
+        let (ast, errors) = recover("<div>{{foo}}</div>");
+        assert_eq!(outline(&ast), "<div>[{{foo}}]</>");
+        assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn strict_parsing_has_no_error_list() {
+        assert_eq!(parse("<div></div>").errors, None);
+    }
+
+    #[test]
+    fn an_unclosed_element_ends_with_the_template() {
+        recovers("<div>a", r#"<div>["a"]</>"#, &["Unclosed element `div`"]);
+        let (ast, _) = recover("<div>a");
+        let div = first_element(&ast);
+        assert_eq!(located("<div>a", &div.loc), "\"<div>a\" 1:0-1:6");
+        assert_eq!(div.close_tag, None);
+    }
+
+    #[test]
+    fn an_unclosed_element_ends_with_its_block() {
+        recovers(
+            "{{#if a}}<div>{{/if}}",
+            "{{#if a}}[<div>[]</>]{{/}}",
+            &["Unclosed element `div`"],
+        );
+    }
+
+    #[test]
+    fn nested_unclosed_elements_are_each_reported() {
+        recovers(
+            "<a><b>",
+            "<a>[<b>[]</>]</>",
+            &["Unclosed element `b`", "Unclosed element `a`"],
+        );
+    }
+
+    #[test]
+    fn a_mismatched_end_tag_closes_the_element_with_its_name() {
+        recovers(
+            "<a><b><c></a>x",
+            r#"<a>[<b>[<c>[]</>]</>]</> "x""#,
+            &[
+                "Closing tag </a> did not match last open tag <c> (on line 1)",
+                "Unclosed element `b`",
+            ],
+        );
+    }
+
+    #[test]
+    fn an_end_tag_with_no_open_element_is_dropped() {
+        recovers(
+            "a</div>b",
+            r#""a" "b""#,
+            &["Closing tag </div> without an open tag"],
+        );
+        recovers(
+            "<p>a</div>b</p>",
+            r#"<p>["a" "b"]</>"#,
+            &["Closing tag </div> did not match last open tag <p> (on line 1)"],
+        );
+    }
+
+    #[test]
+    fn an_end_tag_for_a_void_element_is_dropped() {
+        recovers(
+            "<input></input>",
+            "<input>[]</>",
+            &["<input> elements do not need end tags. You should remove it"],
+        );
+    }
+
+    #[test]
+    fn a_tag_unfinished_at_the_end_is_kept() {
+        recovers(
+            r#"<div class="a"#,
+            r#"<div class="a">[]</>"#,
+            &["The start tag of `div` is not closed with `>`"],
+        );
+        recovers(
+            r#"<div {{on "click"}}"#,
+            r#"<div {{on "click"}}>[]</>"#,
+            &["The start tag of `div` is not closed with `>`"],
+        );
+        // The template's errors come before those found at its end.
+        recovers(
+            "<div>a</di",
+            r#"<div>["a"]</>"#,
+            &[
+                "Unclosed element `div`",
+                "The end tag is not closed with `>`",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_comment_unfinished_at_the_end_is_kept() {
+        recovers(
+            "<!-- a",
+            "<!-- a-->",
+            &["The comment is not closed with `-->`"],
+        );
+    }
+
+    #[test]
+    fn an_unsupported_path_becomes_the_nearest_supported_one() {
+        recovers(
+            "{{../foo/bar}}",
+            "{{foo.bar}}",
+            &["Changing context using \"../\" is not supported in Glimmer"],
+        );
+        recovers(
+            "{{(foo).bar}}",
+            "{{(foo)}}",
+            &["A path cannot start with a sub-expression. Use the `get` helper (`(get (foo) \"bar\")`) instead"],
+        );
+        recovers(
+            "{{if foo. bar}}",
+            "{{if foo this bar}}",
+            &["'.' is not a supported path in Glimmer; check for a path with a trailing '.'"],
+        );
+    }
+
+    #[test]
+    fn a_literal_called_as_a_helper_is_kept_as_the_path() {
+        recovers(
+            "{{(true)}}",
+            "{{(true)}}",
+            &[
+                r#"BooleanLiteral "true" cannot be called as a sub-expression, replace (true) with true"#,
+            ],
+        );
+    }
+
+    #[test]
+    fn hash_literals_become_hash_helper_calls() {
+        let (ast, errors) = recover("{{foo (a=b)}}");
+        assert_eq!(outline(&ast), "{{foo (hash a=b)}}");
+        assert_eq!(errors.len(), 1);
+        let Expression::SubExpression(hash) = &first_mustache(&ast).params[0] else {
+            panic!("expected a sub-expression");
+        };
+        assert!(
+            hash.path.loc().is_invisible(),
+            "the invented path has no source"
+        );
+    }
+
+    #[test]
+    fn unsupported_handlebars_features_become_normal_nodes() {
+        recovers(
+            "{{> foo}}",
+            "{{foo}}",
+            &["Handlebars partials are not supported"],
+        );
+        recovers(
+            "{{#> foo}}a{{/foo}}",
+            r#"{{#foo}}["a"]{{/}}"#,
+            &["Handlebars partial blocks are not supported"],
+        );
+        recovers(
+            "{{* foo}}",
+            "{{foo}}",
+            &["Handlebars decorators are not supported"],
+        );
+        recovers(
+            "{{^foo}}a{{/foo}}",
+            r#"{{#foo}}[]{{else}}["a"]{{/}}"#,
+            &["Inverse sections (`{{^foo}}...{{/foo}}`) are not supported. Use `{{#unless foo}}...{{/unless}}` instead"],
+        );
+    }
+
+    #[test]
+    fn misplaced_mustaches_are_left_out() {
+        recovers(
+            r#"<div {{"x"}}></div>"#,
+            "<div>[]</>",
+            &[r#"In <div ... {{"x"}} ..., {{"x"}} is not a valid modifier"#],
+        );
+        recovers("<div></div {{x}}>", "<div>[]</>", &["Invalid end tag"]);
+    }
+
+    #[test]
+    fn a_block_inside_an_attribute_becomes_text() {
+        recovers(
+            r#"<div class="{{#if a}}x{{/if}}"></div>"#,
+            r#"<div class="{{#if a}}x{{/if}}">[]</>"#,
+            &["A block may only be used inside an HTML element or another block."],
+        );
+    }
+
+    #[test]
+    fn an_awkward_unquoted_value_becomes_a_concatenation() {
+        recovers(
+            "<div class=a{{b}}></div>",
+            r#"<div class=concat("a" {{b}})>[]</>"#,
+            &["An unquoted attribute value must be a string or a mustache, preceded by whitespace or a '=' character, and followed by whitespace, a '>' character, or '/>'"],
+        );
+    }
+
+    #[test]
+    fn block_params_errors_keep_the_valid_params() {
+        recovers(
+            "<Foo as |a b></Foo>",
+            "<Foo as |a b|>[]</>",
+            &["Invalid block parameters syntax"],
+        );
+        recovers(
+            "<Foo as|a|></Foo>",
+            "<Foo as |a|>[]</>",
+            &["Invalid block parameters syntax"],
+        );
+        recovers(
+            "<Foo as |a this|></Foo>",
+            "<Foo as |a|>[]</>",
+            &["Invalid block parameters syntax"],
+        );
+    }
+
+    #[test]
+    fn a_broken_mustache_inside_an_element_becomes_text() {
+        recovers(
+            "<p>{{foo bar=}}</p>",
+            r#"<p>["{{foo bar=}}"]</>"#,
+            &["Parse error on line 1"],
+        );
     }
 }

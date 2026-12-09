@@ -8,12 +8,12 @@ use crate::handlebars::lexer::{Token, TokenKind};
 impl Parser<'_> {
     // program : statement*
     //
-    // `allow_inverse` says whether an `{{else}}` can end the program, which
-    // only matters when recovering.
-    pub(super) fn program(&mut self, allow_inverse: bool) -> Result<Program> {
+    // `allowed` says which `{{else}}` tags can end the program, which only
+    // matters when recovering.
+    pub(super) fn program(&mut self, allowed: recovery::Else) -> Result<Program> {
         let mut body = Vec::new();
         if self.recover {
-            while let Some(statement) = self.recovering_statement(allow_inverse) {
+            while let Some(statement) = self.recovering_statement(allowed) {
                 body.push(statement);
             }
         } else {
@@ -146,7 +146,7 @@ impl Parser<'_> {
         let close = self.expect_close(&[T::Close])?;
         let open_strip = strip_flags(&open.text, &close.text);
         self.open_blocks.push(name.clone());
-        let program = self.program(false)?;
+        let program = self.program(recovery::Else::NotAllowed)?;
         let close = self.finish_block(&name)?;
         if let Some((Some(close_path), _)) = &close {
             validate_close(&name, close_path.original(), self.source)?;
@@ -213,7 +213,7 @@ impl Parser<'_> {
     pub(super) fn block(&mut self) -> Result<Statement> {
         let open = self.open_tag()?;
         self.open_blocks.push(open.path.clone());
-        let program = self.program(true)?;
+        let program = self.program(recovery::Else::PlainOrChained)?;
         let inverse = self.inverse_chain()?;
         let close = self.finish_block(&open.path)?;
         let loc = self.span_from(open.start);
@@ -255,7 +255,7 @@ impl Parser<'_> {
     pub(super) fn inverse_block(&mut self) -> Result<Statement> {
         let open = self.open_tag()?;
         self.open_blocks.push(open.path.clone());
-        let program = self.program(true)?;
+        let program = self.program(recovery::Else::Plain)?;
         let inverse = if self.at(&[T::Inverse])? {
             Some(self.inverse_and_program()?)
         } else {
@@ -319,7 +319,7 @@ impl Parser<'_> {
             T::OpenInverseChain => {
                 let open = self.open_tag()?;
                 let strip = open.strip;
-                let program = self.program(true)?;
+                let program = self.program(recovery::Else::PlainOrChained)?;
                 let program_loc = program.loc;
                 let nested = self.inverse_chain()?;
                 let loc = self.span_from(open.start);
@@ -340,7 +340,7 @@ impl Parser<'_> {
     // inverseAndProgram : INVERSE program
     pub(super) fn inverse_and_program(&mut self) -> Result<InverseAndProgram> {
         let inverse = self.bump()?;
-        let program = self.program(false)?;
+        let program = self.program(recovery::Else::NotAllowed)?;
         Ok(InverseAndProgram {
             strip: strip_flags(&inverse.text, &inverse.text),
             program,

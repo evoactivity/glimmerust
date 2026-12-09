@@ -6,7 +6,7 @@ use crate::html::{EventedTokenizer, TokenizerDelegate};
 use crate::source::{Position, SourceSpan};
 
 use super::builder::{Builder, CurrentNode, Parent, Result, StartTag};
-use super::ParseError;
+use super::{ParseError, SyntaxError};
 
 /// Elements that have no end tag, `voidMap` upstream.
 pub(super) const VOID_ELEMENTS: &[&str] = &[
@@ -113,10 +113,11 @@ impl TokenizerDelegate for Builder<'_> {
                 let self_closing = tag.self_closing;
                 self.finish_start_tag(tokenizer)?;
                 if name == ":" {
-                    return self.error(
+                    // When recovering, the element is kept.
+                    self.report(
                         "Invalid named block named detected, you may have created a named block without a name, or you may have began your name with a number. Named blocks must have names that are at least one character long, and begin with a lower case letter",
                         start.until(&offset, self.source),
-                    );
+                    )?;
                 }
                 if VOID_ELEMENTS.contains(&name.as_str()) || self_closing {
                     self.finish_end_tag(tokenizer, true)?;
@@ -137,7 +138,7 @@ impl TokenizerDelegate for Builder<'_> {
             }
             _ => {
                 let start = self.current_tag_start();
-                self.error(
+                self.report(
                     "Invalid end tag: closing tag must not be self-closing",
                     start.until(&offset, self.source),
                 )
@@ -229,13 +230,14 @@ impl TokenizerDelegate for Builder<'_> {
     }
 
     fn report_syntax_error(&mut self, tokenizer: &mut EventedTokenizer, message: &str) -> Result {
+        // The tokenizer carries on after reporting, so recovery can too.
         let offset = self.offset(tokenizer);
-        self.error(message, offset.collapsed(self.source))
+        self.report(message, offset.collapsed(self.source))
     }
 }
 
 impl Builder<'_> {
-    fn finish_start_tag(&mut self, tokenizer: &EventedTokenizer) -> Result {
+    pub(super) fn finish_start_tag(&mut self, tokenizer: &EventedTokenizer) -> Result {
         let offset = self.offset(tokenizer);
         let Some(CurrentNode::StartTag(tag)) = &mut self.current_node else {
             return Ok(());
@@ -281,30 +283,36 @@ impl Builder<'_> {
             _ => return Ok(()),
         };
         let tag_loc = close_tag_start.until(&offset, self.source);
-        let parent = self.element_stack.pop();
 
+        // When recovering, each of these end tags is left out.
         if VOID_ELEMENTS.contains(&name.as_str()) && !is_void {
-            return self.error(
+            return self.report(
                 format!("<{name}> elements do not need end tags. You should remove it"),
                 tag_loc,
             );
         }
-        let Some(Parent::Element(mut element)) = parent else {
-            return self.error(
+        let Some(Parent::Element(last)) = self.element_stack.last() else {
+            return self.report(
                 format!("Closing tag </{name}> without an open tag"),
                 tag_loc,
             );
         };
-        let tag = element.path.original();
+        let tag = last.path.original();
         if tag != name {
-            let line = element.loc.loc(self.source).start.line;
-            return self.error(
+            let line = last.loc.loc(self.source).start.line;
+            self.report(
                 format!(
                     "Closing tag </{name}> did not match last open tag <{tag}> (on line {line})"
                 ),
                 tag_loc,
-            );
+            )?;
+            if !self.close_elements_until(&name) {
+                return Ok(());
+            }
         }
+        let Some(Parent::Element(mut element)) = self.element_stack.pop() else {
+            unreachable!("the element was found on the stack");
+        };
 
         if is_void {
             element.close_tag = None;
@@ -314,6 +322,43 @@ impl Builder<'_> {
         element.loc = element.loc.with_end(offset, self.source);
         self.append_child(Statement::Element(*element));
         Ok(())
+    }
+}
+
+impl Builder<'_> {
+    /// When an end tag names an element that is open further out, ends the
+    /// elements inside it without end tags and returns `true`. The search
+    /// stops at the block or template the end tag is in. Only recovery
+    /// does this, after reporting the end tag that did not match.
+    fn close_elements_until(&mut self, name: &str) -> bool {
+        let matching = self
+            .element_stack
+            .iter()
+            .rev()
+            .take_while(|parent| matches!(parent, Parent::Element(_)))
+            .position(|parent| matches!(parent, Parent::Element(element) if element.path.original() == name));
+        let Some(inner) = matching else {
+            return false;
+        };
+        for index in 0..inner {
+            let Some(Parent::Element(element)) = self.element_stack.pop() else {
+                unreachable!("only elements are above the matching element");
+            };
+            // The first was reported as the end tag that did not match.
+            if index > 0 {
+                let tag = element.path.original();
+                self.errors.push(
+                    SyntaxError::new(
+                        format!("Unclosed element `{tag}`"),
+                        element.loc.clone(),
+                        self.source,
+                    )
+                    .into(),
+                );
+            }
+            self.close_unclosed_element(*element);
+        }
+        true
     }
 }
 

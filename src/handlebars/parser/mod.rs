@@ -100,7 +100,7 @@ impl<'a> Parser<'a> {
 
     // root : program EOF
     pub(crate) fn parse_root(&mut self) -> Result<Program> {
-        let program = self.program(false)?;
+        let program = self.program(recovery::Else::NotAllowed)?;
         self.expect(&[T::Eof])?;
         Ok(program)
     }

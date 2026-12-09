@@ -42,8 +42,11 @@ impl Builder<'_> {
         &mut self,
         tokenizer: &mut EventedTokenizer,
     ) -> Result {
+        // When recovering, each error is reported and the params are read
+        // as well as they can be.
         let attribute_start = self.current_attr().start;
         let mut state = State::PossibleAs;
+        let mut end_tag_reported = false;
 
         loop {
             let next = tokenizer.peek();
@@ -58,10 +61,12 @@ impl Builder<'_> {
                     }
                     Some('|') => {
                         // " as|...", where Handlebars requires a space.
-                        return self.error(
+                        self.report(
                             "Invalid block parameters syntax: expecting at least one space character between \"as\" and \"|\"",
                             self.span_to_next(attribute_start, offset, next),
-                        );
+                        )?;
+                        tokenizer.transition_to(TokenizerState::AfterAttributeName);
+                        State::BeforeStartPipe
                     }
                     // " as{{...", " async...", " as=...", " as>...", " as/>...",
                     // which the tokenizer reads as usual.
@@ -90,24 +95,25 @@ impl Builder<'_> {
                         State::Done
                     }
                     Some('|') => {
-                        self.reject_end_tag(offset)?;
+                        self.reject_end_tag(offset, &mut end_tag_reported)?;
                         let has_params = self
                             .current_start_tag()
                             .is_some_and(|tag| !tag.params.is_empty());
-                        if !has_params {
-                            return self.error(
+                        if !has_params && !self.current_tag_is_end_tag() {
+                            self.report(
                                 "Invalid block parameters syntax: empty parameters list, expecting at least one identifier",
                                 self.span_to_next(attribute_start, offset, next),
-                            );
+                            )?;
                         }
                         tokenizer.consume();
                         State::AfterEndPipe
                     }
                     Some('>' | '/') => {
-                        return self.error(
+                        self.report(
                             "Invalid block parameters syntax: incomplete parameters list, expecting \"|\" but the tag was closed prematurely",
                             self.span_to_next(attribute_start, offset, next),
-                        );
+                        )?;
+                        State::Done
                     }
                     Some(c) => {
                         tokenizer.consume();
@@ -123,18 +129,7 @@ impl Builder<'_> {
                         State::Done
                     }
                     Some(c) if c == '|' || is_space(c) => {
-                        let loc = start.until(&offset, self.source);
-                        if name == "this" || name.contains(|c| INVALID_NAME_CHARACTERS.contains(c))
-                        {
-                            return self.error(
-                                format!("Invalid block parameters syntax: invalid identifier name `{name}`"),
-                                loc,
-                            );
-                        }
-                        self.reject_end_tag(offset)?;
-                        if let Some(tag) = self.current_start_tag() {
-                            tag.params.push(VarHead { name, loc });
-                        }
+                        self.add_block_param(name, start, offset, &mut end_tag_reported)?;
                         tokenizer.consume();
                         if c == '|' {
                             State::AfterEndPipe
@@ -143,10 +138,12 @@ impl Builder<'_> {
                         }
                     }
                     Some('>' | '/') => {
-                        return self.error(
+                        self.report(
                             "Invalid block parameters syntax: expecting \"|\" but the tag was closed prematurely",
                             self.span_to_next(attribute_start, offset, next),
-                        );
+                        )?;
+                        self.add_block_param(name, start, offset, &mut end_tag_reported)?;
+                        State::Done
                     }
                     Some(c) => {
                         name.push(c);
@@ -175,10 +172,12 @@ impl Builder<'_> {
                 },
                 State::Error { message, start } => match next {
                     None | Some('/' | '>') => {
-                        return self.error(message, start.until(&offset, self.source))
+                        self.report(message, start.until(&offset, self.source))?;
+                        State::Done
                     }
                     Some(c) if is_space(c) => {
-                        return self.error(message, start.until(&offset, self.source))
+                        self.report(message, start.until(&offset, self.source))?;
+                        State::Done
                     }
                     Some(_) => {
                         tokenizer.consume();
@@ -193,14 +192,39 @@ impl Builder<'_> {
         }
     }
 
+    /// Adds a block param that ended at `end`, after checking its name.
+    /// When recovering, an invalid name is left out.
+    fn add_block_param(
+        &mut self,
+        name: String,
+        start: SourceOffset,
+        end: SourceOffset,
+        end_tag_reported: &mut bool,
+    ) -> Result {
+        let loc = start.until(&end, self.source);
+        if name == "this" || name.contains(|c| INVALID_NAME_CHARACTERS.contains(c)) {
+            return self.report(
+                format!("Invalid block parameters syntax: invalid identifier name `{name}`"),
+                loc,
+            );
+        }
+        self.reject_end_tag(end, end_tag_reported)?;
+        if let Some(tag) = self.current_start_tag() {
+            tag.params.push(VarHead { name, loc });
+        }
+        Ok(())
+    }
+
     /// Upstream fails with a `TypeError` when it reads block params into an
     /// end tag, such as `</div as |a|>`, which has no params. This fails at
-    /// the same point with the error for an end tag with attributes.
-    fn reject_end_tag(&self, offset: SourceOffset) -> Result {
-        if !self.current_tag_is_end_tag() {
+    /// the same point with the error for an end tag with attributes. When
+    /// recovering, it is reported once and the params are left out.
+    fn reject_end_tag(&mut self, offset: SourceOffset, reported: &mut bool) -> Result {
+        if !self.current_tag_is_end_tag() || *reported {
             return Ok(());
         }
-        self.error(
+        *reported = true;
+        self.report(
             "Invalid end tag: closing tag must not have attributes",
             self.current_tag_start().until(&offset, self.source),
         )
@@ -219,17 +243,19 @@ impl Builder<'_> {
 
     /// Reports the error that the block params reader left for the next
     /// mustache, at that mustache.
+    /// When recovering, the error is reported once and the mustache is
+    /// read as usual.
     pub(super) fn report_pending_error_at_mustache(
-        &self,
+        &mut self,
         loc: crate::source::SourceSpan,
     ) -> Result {
-        match self.pending_error {
+        match self.pending_error.take() {
             None => Ok(()),
-            Some(PendingError::InsideParams { .. }) => self.error(
+            Some(PendingError::InsideParams { .. }) => self.report(
                 "Invalid block parameters syntax: mustaches cannot be used inside parameters list",
                 loc,
             ),
-            Some(PendingError::AfterParams { .. }) => self.error(
+            Some(PendingError::AfterParams { .. }) => self.report(
                 "Invalid block parameters syntax: modifiers cannot follow parameters list",
                 loc,
             ),
@@ -238,13 +264,13 @@ impl Builder<'_> {
 
     /// Reports the error that the block params reader left, at the end of
     /// the template.
-    pub(super) fn report_pending_error_at_end(&self, end: SourceOffset) -> Result {
-        match self.pending_error {
+    pub(super) fn report_pending_error_at_end(&mut self, end: SourceOffset) -> Result {
+        match self.pending_error.take() {
             None => Ok(()),
             Some(
                 PendingError::InsideParams { attribute_start }
                 | PendingError::AfterParams { attribute_start },
-            ) => self.error(CLOSE_AFTER_PARAMS, attribute_start.until(&end, self.source)),
+            ) => self.report(CLOSE_AFTER_PARAMS, attribute_start.until(&end, self.source)),
         }
     }
 }

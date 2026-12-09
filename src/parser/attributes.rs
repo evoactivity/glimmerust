@@ -61,9 +61,10 @@ impl Builder<'_> {
         self.finalize_text_part();
         let position = self.offset(tokenizer);
 
+        // When recovering, the attribute is left out.
         if self.current_tag_is_end_tag() {
             let start = self.current_tag_start();
-            return self.error(
+            return self.report(
                 "Invalid end tag: closing tag must not have attributes",
                 start.until(&position, self.source),
             );
@@ -78,13 +79,14 @@ impl Builder<'_> {
         let (is_quoted, is_dynamic) = (attribute.is_quoted, attribute.is_dynamic);
         let value_loc = attribute.value_span.with_end(position, source);
 
-        // Be helpful with `<Hello |foo|>` rather than reading it as an attribute.
+        // Be helpful with `<Hello |foo|>` rather than reading it as an
+        // attribute. When recovering, it is kept as an attribute.
         if name.starts_with('|') && parts.is_empty() && !is_quoted && !is_dynamic {
             let end = start.move_by(name.len() as isize, self.source);
-            return self.error(
+            self.report(
                 "Invalid block parameters syntax: block parameters must be preceded by the `as` keyword",
                 start.until(&end, self.source),
-            );
+            )?;
         }
 
         let span = start.until(&position, self.source);
@@ -103,7 +105,7 @@ impl Builder<'_> {
     }
 
     fn assemble_attribute_value(
-        &self,
+        &mut self,
         mut parts: Vec<AttrPart>,
         is_quoted: bool,
         is_dynamic: bool,
@@ -119,10 +121,12 @@ impl Builder<'_> {
                 Some(AttrPart::Mustache(_)) => false,
             };
             if !only_head {
-                return self.error(
+                // When recovering, the parts are joined as if they were quoted.
+                self.report(
                     "An unquoted attribute value must be a string or a mustache, preceded by whitespace or a '=' character, and followed by whitespace, a '>' character, or '/>'",
                     span,
-                );
+                )?;
+                return Ok(AttrValue::Concat(self.assemble_concatenated_value(parts)));
             }
             return Ok(part_as_value(parts.swap_remove(0)));
         }
