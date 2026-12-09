@@ -1,8 +1,10 @@
 //! Glimmer template scanning and parsing, in Rust.
 
+pub mod ast;
 mod bindings;
 pub mod handlebars;
 pub mod html;
+pub mod parser;
 mod scan;
 pub mod source;
 

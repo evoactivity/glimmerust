@@ -1025,6 +1025,17 @@ mod details {
     }
 
     #[test]
+    fn the_end_of_a_raw_block_is_named_1() {
+        // Jison has no rule for the end of the input inside a raw block, so
+        // it names the end by its symbol number.
+        should_throw(
+            "{{{{raw}}}}",
+            "Expecting 'CONTENT', 'END_RAW_BLOCK', got '1'",
+        );
+        should_throw("{{{{raw}}}} x", "Lexical error on line 1.");
+    }
+
+    #[test]
     fn error_context_counts_utf16_code_units() {
         // "😀" is two UTF-16 units. The 20 units before the error are seven
         // of them and "x{{foo", and the pointer counts units too.

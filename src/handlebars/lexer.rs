@@ -43,6 +43,10 @@ pub(crate) enum TokenKind {
     CloseBlockParams,
     Invalid,
     Eof,
+    /// The end of the input inside a raw block. Jison has no rule for the
+    /// end of the input there, so it gives its own end symbol, which it
+    /// names `1`.
+    RawEof,
 }
 
 impl TokenKind {
@@ -84,6 +88,7 @@ impl TokenKind {
             CloseBlockParams => "CLOSE_BLOCK_PARAMS",
             Invalid => "INVALID",
             Eof => "EOF",
+            RawEof => "1",
         }
     }
 }
@@ -152,7 +157,12 @@ impl<'a> Lexer<'a> {
                 // in a mustache. Read on.
                 Some(None) => continue,
                 None if self.position == self.source.len() => {
-                    return Ok(self.token(TokenKind::Eof, self.position, ""))
+                    let kind = if state == State::Raw {
+                        TokenKind::RawEof
+                    } else {
+                        TokenKind::Eof
+                    };
+                    return Ok(self.token(kind, self.position, ""));
                 }
                 None => return Err(self.lexical_error()),
             }
