@@ -94,10 +94,6 @@ impl Converter<'_> {
 
     /// Adds a bogus node in a class body: each template it holds, then the
     /// stand-in.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the classes family calls it for bogus members")
-    )]
     pub(super) fn push_bogus_class_members(
         &self,
         node: &JsSyntaxNode,

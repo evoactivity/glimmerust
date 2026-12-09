@@ -1,9 +1,9 @@
 //! Expressions.
 
 use super::{
-    BigIntLiteral, BooleanLiteral, GlimmerTemplate, Identifier, NullLiteral, NumericLiteral,
-    RecoveredIdentifier, RecoveredSequence, RecoveredSpread, RegExpLiteral, StringLiteral,
-    Unconverted,
+    BigIntLiteral, BooleanLiteral, ClassExpression, ClassPrivateName, GlimmerTemplate, Identifier,
+    NullLiteral, NumericLiteral, RecoveredIdentifier, RecoveredSequence, RecoveredSpread,
+    RegExpLiteral, StringLiteral, Unconverted,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +20,8 @@ pub enum Expression {
     // Literals family: add variants here.
     // Functions family: add variants here.
     // Classes family: add variants here.
+    Class(Box<ClassExpression>),
+    ClassPrivateName(Box<ClassPrivateName>),
     // TS types family: add variants here.
     Recovered(Box<RecoveredIdentifier>),
     RecoveredSequence(Box<RecoveredSequence>),

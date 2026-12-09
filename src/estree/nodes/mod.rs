@@ -72,10 +72,6 @@ pub use patterns::*;
 pub use program::*;
 pub use recovery::*;
 pub use statements::*;
-#[expect(
-    unused_imports,
-    reason = "the TS declarations family adds its nodes there"
-)]
 pub use ts_declarations::*;
 pub use ts_types::*;
 pub use unconverted::*;

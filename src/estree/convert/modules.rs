@@ -10,6 +10,7 @@ use biome_js_syntax::{
 };
 use biome_rowan::{AstNode, AstNodeList, AstSeparatedList, SyntaxResult};
 
+use super::ts_declarations::mark_declared;
 use super::{Converter, RecoverSlot};
 use crate::estree::nodes::{self, *};
 use crate::estree::values::Text;
@@ -524,7 +525,7 @@ impl Converter<'_> {
                 let declaration = match clause.declaration() {
                     Ok(declaration) => {
                         let mut declaration = self.convert_declaration_clause(&declaration);
-                        self.mark_declare(&mut declaration, self.span(clause.syntax()).start);
+                        mark_declared(&mut declaration, self.span(clause.syntax()));
                         declaration
                     }
                     Err(_) => self.missing(clause.syntax(), 1),
@@ -538,26 +539,6 @@ impl Converter<'_> {
                     span,
                 }))
             }
-        }
-    }
-
-    /// Sets `declare: true` on a declaration after `declare`, and starts
-    /// its span at `declare`, as oxc does.
-    fn mark_declare(&self, declaration: &mut Declaration, start: u32) {
-        match declaration {
-            Declaration::Variable(variable) => {
-                variable.declare = true;
-                variable.span.start = start;
-            }
-            Declaration::Class(class) => {
-                class.declare = true;
-                class.span.start = start;
-            }
-            // The other families' declarations stay placeholders until
-            // they convert them.
-            Declaration::TsImportEquals(_)
-            | Declaration::Recovered(_)
-            | Declaration::Unconverted(_) => {}
         }
     }
 
@@ -577,7 +558,10 @@ impl Converter<'_> {
     }
 
     /// The declaration after `export`.
-    fn convert_declaration_clause(&self, declaration: &AnyJsDeclarationClause) -> Declaration {
+    pub(super) fn convert_declaration_clause(
+        &self,
+        declaration: &AnyJsDeclarationClause,
+    ) -> Declaration {
         match declaration {
             AnyJsDeclarationClause::JsVariableDeclarationClause(clause) => {
                 self.convert_required(clause.declaration(), clause.syntax(), 0, |declaration| {

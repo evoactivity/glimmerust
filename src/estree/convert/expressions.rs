@@ -11,10 +11,6 @@ use crate::estree::nodes::*;
 
 /// The `key` of a property or a method, and whether it is computed, as in
 /// `[a]: 1`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the expressions and classes families read it")
-)]
 pub(super) struct PropertyKey {
     pub key: Expression,
     pub computed: bool,
@@ -152,10 +148,6 @@ impl Converter<'_> {
     }
 
     /// A member name as written: an identifier, a string or a number.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the expressions and classes families call it")
-    )]
     pub(super) fn convert_literal_member_name(&self, name: &JsLiteralMemberName) -> Expression {
         self.convert_required(name.value(), name.syntax(), 0, |token| match token.kind() {
             JsSyntaxKind::JS_STRING_LITERAL => {
@@ -172,10 +164,6 @@ impl Converter<'_> {
     }
 
     /// The expression of `[a]` as a member name.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the expressions and classes families call it")
-    )]
     pub(super) fn convert_computed_member_name(&self, name: &JsComputedMemberName) -> Expression {
         self.convert_required_expression(name.expression(), name.syntax(), 1)
     }
@@ -233,6 +221,6 @@ mod tests {
             panic!("expected a private name");
         };
         let key = converter.convert_class_member_name(&private);
-        assert!(matches!(key.key, Expression::Unconverted(_)));
+        assert!(matches!(key.key, Expression::ClassPrivateName(_)));
     }
 }

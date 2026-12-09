@@ -3,8 +3,9 @@
 use super::{
     AssignmentTarget, ClassDeclaration, Directive, ExportAllDeclaration, ExportDefaultDeclaration,
     ExportNamedDeclaration, Expression, GlimmerTemplate, Identifier, ImportDeclaration, Pattern,
-    RecoveredBlock, RecoveredStatement, TsExportAssignment, TsImportEqualsDeclaration,
-    TsNamespaceExportDeclaration, Unconverted,
+    RecoveredBlock, RecoveredStatement, TsBodilessModuleDeclaration, TsEnumDeclaration,
+    TsExportAssignment, TsImportEqualsDeclaration, TsInterfaceDeclaration, TsModuleDeclaration,
+    TsNamespaceExportDeclaration, TsTypeAliasDeclaration, Unconverted,
 };
 use crate::estree::values::{Span, Text};
 
@@ -64,6 +65,11 @@ pub enum Declaration {
     Class(Box<ClassDeclaration>),
     // Functions family: add variants here.
     // TS declarations family: add variants here.
+    TsInterface(Box<TsInterfaceDeclaration>),
+    TsTypeAlias(Box<TsTypeAliasDeclaration>),
+    TsEnum(Box<TsEnumDeclaration>),
+    TsModule(Box<TsModuleDeclaration>),
+    TsBodilessModule(Box<TsBodilessModuleDeclaration>),
     // Modules family: add variants here.
     TsImportEquals(Box<TsImportEqualsDeclaration>),
     Recovered(Box<RecoveredStatement>),

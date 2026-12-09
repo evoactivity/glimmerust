@@ -103,7 +103,6 @@ impl Converter<'_> {
 
     /// The `FunctionExpression` value of a method, getter, setter or
     /// constructor, or `TSEmptyBodyFunctionExpression` when it has no body.
-    #[expect(dead_code, reason = "the classes and expressions families call it")]
     pub(super) fn convert_method_function(&self, parts: MethodParts) -> Expression {
         Expression::Unconverted(self.unconverted(&parts.member))
     }
@@ -145,7 +144,7 @@ impl Converter<'_> {
     }
 
     /// A parameter, which is also the parameter of a setter.
-    #[expect(dead_code, reason = "the functions family calls it")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "the functions family calls it"))]
     pub(super) fn convert_formal_parameter(&self, parameter: &AnyJsFormalParameter) -> Pattern {
         match parameter {
             AnyJsFormalParameter::JsBogusParameter(bogus) => self.bogus(bogus.syntax()),

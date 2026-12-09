@@ -22,7 +22,7 @@ export function readClassDeclaration() {
   const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
   const superClass = readU8() === 0 ? null : readExpression();
   const superTypeArguments = readU8() === 0 ? null : readTsTypeParameterInstantiation();
-  const implements_ = readList(readTsType);
+  const implements_ = readList(readTsClassImplements);
   const body = readClassBody();
   const abstract = readBool();
   const declare = readBool();
@@ -31,6 +31,23 @@ export function readClassDeclaration() {
   return isTs
     ? { type: "ClassDeclaration", decorators, id, typeParameters, superClass, superTypeArguments, implements: implements_, body, abstract, declare, start, end }
     : { type: "ClassDeclaration", decorators, id, superClass, body, start, end };
+}
+
+export function readClassExpression() {
+  const decorators = readList(readDecorator);
+  const id = readU8() === 0 ? null : readIdentifier();
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const superClass = readU8() === 0 ? null : readExpression();
+  const superTypeArguments = readU8() === 0 ? null : readTsTypeParameterInstantiation();
+  const implements_ = readList(readTsClassImplements);
+  const body = readClassBody();
+  const abstract = readBool();
+  const declare = readBool();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "ClassExpression", decorators, id, typeParameters, superClass, superTypeArguments, implements: implements_, body, abstract, declare, start, end }
+    : { type: "ClassExpression", decorators, id, superClass, body, start, end };
 }
 
 export function readClassBody() {
@@ -45,8 +62,24 @@ export function readClassElement() {
     case 0:
       return readGlimmerTemplate();
     case 1:
-      return readRecoveredClassElement();
+      return readMethodDefinition();
     case 2:
+      return readTsAbstractMethodDefinition();
+    case 3:
+      return readPropertyDefinition();
+    case 4:
+      return readTsAbstractPropertyDefinition();
+    case 5:
+      return readAccessorProperty();
+    case 6:
+      return readTsAbstractAccessorProperty();
+    case 7:
+      return readStaticBlock();
+    case 8:
+      return readTsClassIndexSignature();
+    case 9:
+      return readRecoveredClassElement();
+    case 10:
       return readUnconverted();
     default:
       throw new Error("Unknown ClassElement in the transfer buffer");
@@ -58,6 +91,204 @@ export function readDecorator() {
   const start = readU32();
   const end = readU32();
   return { type: "Decorator", expression, start, end };
+}
+
+export function readMethodDefinition() {
+  const decorators = readList(readDecorator);
+  const key = readExpression();
+  const value = readExpression();
+  const kind = readString();
+  const computed = readBool();
+  const static_ = readBool();
+  const override = readBool();
+  const optional = readBool();
+  const accessibility = readU8() === 0 ? null : readString();
+  const recovered = readU8() === 0 ? null : readString();
+  const start = readU32();
+  const end = readU32();
+  const node = isTs
+    ? { type: "MethodDefinition", decorators, key, value, kind, computed, static: static_, override, optional, accessibility, start, end }
+    : { type: "MethodDefinition", decorators, key, value, kind, computed, static: static_, start, end };
+  if (recovered !== null) node.recovered = recovered;
+  return node;
+}
+
+export function readTsAbstractMethodDefinition() {
+  const decorators = readList(readDecorator);
+  const key = readExpression();
+  const value = readExpression();
+  const kind = readString();
+  const computed = readBool();
+  const static_ = readBool();
+  const override = readBool();
+  const optional = readBool();
+  const accessibility = readU8() === 0 ? null : readString();
+  const recovered = readU8() === 0 ? null : readString();
+  const start = readU32();
+  const end = readU32();
+  const node = isTs
+    ? { type: "TSAbstractMethodDefinition", decorators, key, value, kind, computed, static: static_, override, optional, accessibility, start, end }
+    : { type: "TSAbstractMethodDefinition", decorators, key, value, kind, computed, static: static_, start, end };
+  if (recovered !== null) node.recovered = recovered;
+  return node;
+}
+
+export function readPropertyDefinition() {
+  const decorators = readList(readDecorator);
+  const key = readExpression();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const value = readU8() === 0 ? null : readExpression();
+  const computed = readBool();
+  const static_ = readBool();
+  const declare = readBool();
+  const override = readBool();
+  const optional = readBool();
+  const definite = readBool();
+  const readonly = readBool();
+  const accessibility = readU8() === 0 ? null : readString();
+  const recovered = readU8() === 0 ? null : readString();
+  const start = readU32();
+  const end = readU32();
+  const node = isTs
+    ? { type: "PropertyDefinition", decorators, key, typeAnnotation, value, computed, static: static_, declare, override, optional, definite, readonly, accessibility, start, end }
+    : { type: "PropertyDefinition", decorators, key, value, computed, static: static_, start, end };
+  if (recovered !== null) node.recovered = recovered;
+  return node;
+}
+
+export function readTsAbstractPropertyDefinition() {
+  const decorators = readList(readDecorator);
+  const key = readExpression();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const value = readU8() === 0 ? null : readExpression();
+  const computed = readBool();
+  const static_ = readBool();
+  const declare = readBool();
+  const override = readBool();
+  const optional = readBool();
+  const definite = readBool();
+  const readonly = readBool();
+  const accessibility = readU8() === 0 ? null : readString();
+  const recovered = readU8() === 0 ? null : readString();
+  const start = readU32();
+  const end = readU32();
+  const node = isTs
+    ? { type: "TSAbstractPropertyDefinition", decorators, key, typeAnnotation, value, computed, static: static_, declare, override, optional, definite, readonly, accessibility, start, end }
+    : { type: "TSAbstractPropertyDefinition", decorators, key, value, computed, static: static_, start, end };
+  if (recovered !== null) node.recovered = recovered;
+  return node;
+}
+
+export function readAccessorProperty() {
+  const decorators = readList(readDecorator);
+  const key = readExpression();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const value = readU8() === 0 ? null : readExpression();
+  const computed = readBool();
+  const static_ = readBool();
+  const override = readBool();
+  const definite = readBool();
+  const accessibility = readU8() === 0 ? null : readString();
+  const declare = readBool();
+  const optional = readBool();
+  const readonly = readBool();
+  const recovered = readU8() === 0 ? null : readString();
+  const start = readU32();
+  const end = readU32();
+  const node = isTs
+    ? { type: "AccessorProperty", decorators, key, typeAnnotation, value, computed, static: static_, override, definite, accessibility, declare, optional, readonly, start, end }
+    : { type: "AccessorProperty", decorators, key, value, computed, static: static_, start, end };
+  if (recovered !== null) node.recovered = recovered;
+  return node;
+}
+
+export function readTsAbstractAccessorProperty() {
+  const decorators = readList(readDecorator);
+  const key = readExpression();
+  const typeAnnotation = readU8() === 0 ? null : readTsTypeAnnotation();
+  const value = readU8() === 0 ? null : readExpression();
+  const computed = readBool();
+  const static_ = readBool();
+  const override = readBool();
+  const definite = readBool();
+  const accessibility = readU8() === 0 ? null : readString();
+  const declare = readBool();
+  const optional = readBool();
+  const readonly = readBool();
+  const recovered = readU8() === 0 ? null : readString();
+  const start = readU32();
+  const end = readU32();
+  const node = isTs
+    ? { type: "TSAbstractAccessorProperty", decorators, key, typeAnnotation, value, computed, static: static_, override, definite, accessibility, declare, optional, readonly, start, end }
+    : { type: "TSAbstractAccessorProperty", decorators, key, value, computed, static: static_, start, end };
+  if (recovered !== null) node.recovered = recovered;
+  return node;
+}
+
+export function readStaticBlock() {
+  const body = readList(readStatement);
+  const start = readU32();
+  const end = readU32();
+  return { type: "StaticBlock", body, start, end };
+}
+
+export function readTsClassIndexSignature() {
+  const parameters = readList(readPattern);
+  const typeAnnotation = readTsTypeAnnotation();
+  const readonly = readBool();
+  const static_ = readBool();
+  const accessibility = readU8() === 0 ? null : readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSIndexSignature", parameters, typeAnnotation, readonly, static: static_, accessibility, start, end };
+}
+
+export function readClassPrivateName() {
+  const name = readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "PrivateIdentifier", name, start, end };
+}
+
+export function readTsParameterProperty() {
+  const accessibility = readU8() === 0 ? null : readString();
+  const decorators = readList(readDecorator);
+  const override = readBool();
+  const parameter = readPattern();
+  const readonly = readBool();
+  const static_ = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSParameterProperty", accessibility, decorators, override, parameter, readonly, static: static_, start, end };
+}
+
+export function readTsClassImplements() {
+  const expression = readTsHeritageName();
+  const typeArguments = readU8() === 0 ? null : readTsTypeParameterInstantiation();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSClassImplements", expression, typeArguments, start, end };
+}
+
+export function readTsHeritageName() {
+  switch (readU8()) {
+    case 0:
+      return readExpression();
+    case 1:
+      return readHeritageMemberExpression();
+    default:
+      throw new Error("Unknown TsHeritageName in the transfer buffer");
+  }
+}
+
+export function readHeritageMemberExpression() {
+  const object = readTsHeritageName();
+  const property = readExpression();
+  const optional = readBool();
+  const computed = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "MemberExpression", object, property, optional, computed, start, end };
 }
 
 export function readComment() {
@@ -104,10 +335,14 @@ export function readExpression() {
     case 7:
       return readGlimmerTemplate();
     case 8:
-      return readRecoveredIdentifier();
+      return readClassExpression();
     case 9:
-      return readRecoveredSequence();
+      return readClassPrivateName();
     case 10:
+      return readRecoveredIdentifier();
+    case 11:
+      return readRecoveredSequence();
+    case 12:
       return readUnconverted();
     default:
       throw new Error("Unknown Expression in the transfer buffer");
@@ -814,8 +1049,10 @@ export function readPattern() {
     case 0:
       return readIdentifier();
     case 1:
-      return readRecoveredIdentifier();
+      return readTsParameterProperty();
     case 2:
+      return readRecoveredIdentifier();
+    case 3:
       return readUnconverted();
     default:
       throw new Error("Unknown Pattern in the transfer buffer");
@@ -1030,10 +1267,20 @@ export function readDeclaration() {
     case 1:
       return readClassDeclaration();
     case 2:
-      return readTsImportEqualsDeclaration();
+      return readTsInterfaceDeclaration();
     case 3:
-      return readRecoveredStatement();
+      return readTsTypeAliasDeclaration();
     case 4:
+      return readTsEnumDeclaration();
+    case 5:
+      return readTsModuleDeclaration();
+    case 6:
+      return readTsBodilessModuleDeclaration();
+    case 7:
+      return readTsImportEqualsDeclaration();
+    case 8:
+      return readRecoveredStatement();
+    case 9:
       return readUnconverted();
     default:
       throw new Error("Unknown Declaration in the transfer buffer");
@@ -1243,6 +1490,120 @@ export function readWithStatement() {
   const start = readU32();
   const end = readU32();
   return { type: "WithStatement", object, body, start, end };
+}
+
+export function readTsInterfaceDeclaration() {
+  const id = readPattern();
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const extends_ = readList(readTsInterfaceHeritage);
+  const body = readTsInterfaceBody();
+  const declare = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSInterfaceDeclaration", id, typeParameters, extends: extends_, body, declare, start, end };
+}
+
+export function readTsInterfaceHeritage() {
+  const expression = readTsHeritageName();
+  const typeArguments = readU8() === 0 ? null : readTsTypeParameterInstantiation();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSInterfaceHeritage", expression, typeArguments, start, end };
+}
+
+export function readTsInterfaceBody() {
+  const body = readList(readTsSignature);
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSInterfaceBody", body, start, end };
+}
+
+export function readTsTypeAliasDeclaration() {
+  const id = readPattern();
+  const typeParameters = readU8() === 0 ? null : readTsTypeParameterDeclaration();
+  const typeAnnotation = readTsType();
+  const declare = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSTypeAliasDeclaration", id, typeParameters, typeAnnotation, declare, start, end };
+}
+
+export function readTsEnumDeclaration() {
+  const id = readPattern();
+  const body = readTsEnumBody();
+  const const_ = readBool();
+  const declare = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSEnumDeclaration", id, body, const: const_, declare, start, end };
+}
+
+export function readTsEnumBody() {
+  const members = readList(readTsEnumMember);
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSEnumBody", members, start, end };
+}
+
+export function readTsEnumMember() {
+  const id = readExpression();
+  const initializer = readU8() === 0 ? null : readExpression();
+  const computed = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSEnumMember", id, initializer, computed, start, end };
+}
+
+export function readTsModuleDeclaration() {
+  const id = readTsModuleName();
+  const body = readTsModuleBlock();
+  const kind = readString();
+  const declare = readBool();
+  const global = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSModuleDeclaration", id, body, kind, declare, global, start, end };
+}
+
+export function readTsBodilessModuleDeclaration() {
+  const id = readTsModuleName();
+  const kind = readString();
+  const declare = readBool();
+  const global = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSModuleDeclaration", id, kind, declare, global, start, end };
+}
+
+export function readTsModuleName() {
+  switch (readU8()) {
+    case 0:
+      return readPattern();
+    case 1:
+      return readStringLiteral();
+    case 2:
+      return readTsQualifiedModuleName();
+    default:
+      throw new Error("Unknown TsModuleName in the transfer buffer");
+  }
+}
+
+export function readTsQualifiedModuleName() {
+  const left = readTsModuleName();
+  const right = readPattern();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSQualifiedName", left, right, start, end };
+}
+
+export function readTsModuleBlock() {
+  const body = readList(readStatement);
+  const recovered = readU8() === 0 ? null : readString();
+  const start = readU32();
+  const end = readU32();
+  const node = { type: "TSModuleBlock", body, start, end };
+  if (recovered !== null) node.recovered = recovered;
+  return node;
 }
 
 export function readTsTypeAnnotation() {
