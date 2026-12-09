@@ -63,7 +63,6 @@ mod unconverted;
 pub use classes::*;
 pub use comments::*;
 pub use expressions::*;
-#[expect(unused_imports, reason = "the functions family adds its nodes there")]
 pub use functions::*;
 pub use glimmer::*;
 pub use literals::*;

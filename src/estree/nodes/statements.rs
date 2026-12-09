@@ -2,7 +2,8 @@
 
 use super::{
     ClassDeclaration, Directive, ExportDefaultDeclaration, ExportNamedDeclaration, Expression,
-    GlimmerTemplate, ImportDeclaration, Pattern, RecoveredBlock, RecoveredStatement, Unconverted,
+    FunctionDeclaration, GlimmerTemplate, ImportDeclaration, Pattern, RecoveredBlock,
+    RecoveredStatement, TsDeclareFunction, Unconverted,
 };
 use crate::estree::values::{Span, Text};
 
@@ -41,6 +42,8 @@ pub enum Declaration {
     Variable(Box<VariableDeclaration>),
     Class(Box<ClassDeclaration>),
     // Functions family: add variants here.
+    Function(Box<FunctionDeclaration>),
+    TsDeclareFunction(Box<TsDeclareFunction>),
     // TS declarations family: add variants here.
     // Modules family: add variants here.
     Recovered(Box<RecoveredStatement>),
