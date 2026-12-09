@@ -20,8 +20,13 @@
 //! - Strip flags are one byte. Bit 0 is `open` and bit 1 is `close`.
 //!   [EMPTY_STRIP_FLAGS] and [DEFAULT_STRIP_FLAGS] stand for upstream's
 //!   special cases.
-//! - An error is 0 for a syntax error, followed by its message, code and
-//!   location, or 1 for a plain error, followed by its message.
+//! - An error starts with a byte that says its form, which is one of
+//!   [ErrorForm]. A syntax error's message, code and location follow. A
+//!   plain error's message follows. A Handlebars error's message follows,
+//!   then its position as an `Option`, then a byte that is one of
+//!   [HandlebarsErrorForm]. The position is its span, then the start line
+//!   and column and the end line and column, counted as Jison counts them.
+//!   A parse error ends with the name of the token it stopped at.
 //!
 //! A buffer starts with 0 when a template follows, or 1 when an error does.
 //!
@@ -38,6 +43,7 @@ use crate::ast::Template;
 use crate::parser::ParseError;
 use writer::Writer;
 
+pub use errors::{ErrorForm, HandlebarsErrorForm};
 pub use spans::SpanForm;
 pub use writer::{DEFAULT_STRIP_FLAGS, EMPTY_STRIP_FLAGS, SOURCE_SLICE};
 

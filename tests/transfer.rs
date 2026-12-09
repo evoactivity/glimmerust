@@ -1,8 +1,10 @@
 //! The binary buffer that the JavaScript API reads the tree from.
 
+use glimmerust::handlebars::{ParseOptions, SquareSyntax};
 use glimmerust::parser::{preprocess, PreprocessOptions};
 use glimmerust::transfer::{
-    encode_result, SpanForm, DEFAULT_STRIP_FLAGS, EMPTY_STRIP_FLAGS, SOURCE_SLICE,
+    encode_result, ErrorForm, HandlebarsErrorForm, SpanForm, DEFAULT_STRIP_FLAGS,
+    EMPTY_STRIP_FLAGS, SOURCE_SLICE,
 };
 
 fn encode(template: &str, options: &PreprocessOptions) -> Vec<u8> {
@@ -130,16 +132,120 @@ fn writes_errors_when_recovering() {
 
 #[test]
 fn writes_a_failure_as_a_plain_error() {
-    let buffer = encode_default("{{");
+    let options = PreprocessOptions {
+        parse_options: ParseOptions {
+            square: SquareSyntax::Node,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let buffer = encode("{{foo [1]}}", &options);
     let mut cursor = Cursor {
         bytes: &buffer,
         position: 0,
     };
     assert_eq!(cursor.u8(), 1, "an error follows");
-    assert_eq!(cursor.u8(), 1, "the error is a plain error");
+    assert_eq!(cursor.u8(), ErrorForm::Plain as u8);
     let length = cursor.u32();
-    assert!(cursor
-        .string_bytes(length)
-        .starts_with("Parse error on line 1:"));
+    cursor.string_bytes(length);
     assert_eq!(cursor.position, buffer.len());
+}
+
+/// The UTF-16 offsets of a Handlebars error's span, then its start and end
+/// lines and columns.
+type HandlebarsErrorPosition = ((u32, u32), [u32; 4]);
+
+/// Reads the start of a failure that is a Handlebars error, up to its
+/// [HandlebarsErrorForm]. Gives the message, the position and the form.
+fn read_handlebars_failure(cursor: &mut Cursor) -> (String, Option<HandlebarsErrorPosition>, u8) {
+    assert_eq!(cursor.u8(), 1, "an error follows");
+    assert_eq!(cursor.u8(), ErrorForm::Handlebars as u8);
+    let length = cursor.u32();
+    let message = cursor.string_bytes(length);
+    let position = (cursor.u8() == 1).then(|| {
+        assert_eq!(cursor.u8(), SpanForm::Offsets as u8);
+        let span = (cursor.u32(), cursor.u32());
+        let lines_and_columns = [cursor.u32(), cursor.u32(), cursor.u32(), cursor.u32()];
+        (span, lines_and_columns)
+    });
+    (message, position, cursor.u8())
+}
+
+#[test]
+fn writes_a_handlebars_parse_error_with_its_token_and_position() {
+    // The next token is `}}`, at code units 5 to 7 because of the emoji.
+    let buffer = encode_default("😀\n{{a b=}}");
+    let mut cursor = Cursor {
+        bytes: &buffer,
+        position: 0,
+    };
+    let (message, position, form) = read_handlebars_failure(&mut cursor);
+    assert!(message.starts_with("Parse error on line 2:"), "{message}");
+    assert_eq!(position, Some(((9, 11), [2, 6, 2, 8])));
+    assert_eq!(form, HandlebarsErrorForm::Parse as u8);
+    let length = cursor.u32();
+    assert_eq!(cursor.string_bytes(length), "CLOSE");
+    assert_eq!(cursor.position, buffer.len());
+}
+
+#[test]
+fn writes_a_handlebars_lexical_error_with_its_position() {
+    let buffer = encode_default("a\r\n{{foo.[bar}}");
+    let mut cursor = Cursor {
+        bytes: &buffer,
+        position: 0,
+    };
+    let (message, position, form) = read_handlebars_failure(&mut cursor);
+    assert!(message.starts_with("Lexical error on line 2."), "{message}");
+    assert_eq!(position, Some(((9, 9), [2, 6, 2, 6])));
+    assert_eq!(form, HandlebarsErrorForm::Lexical as u8);
+    assert_eq!(cursor.position, buffer.len());
+}
+
+#[test]
+fn writes_a_handlebars_exception_with_the_position_of_its_node() {
+    let buffer = encode_default("{{#foo}}\n{{/bar}}");
+    let mut cursor = Cursor {
+        bytes: &buffer,
+        position: 0,
+    };
+    let (message, position, form) = read_handlebars_failure(&mut cursor);
+    assert_eq!(message, "foo doesn't match bar - 1:3");
+    assert_eq!(position, Some(((3, 6), [1, 3, 1, 6])));
+    assert_eq!(form, HandlebarsErrorForm::Exception as u8);
+    assert_eq!(cursor.position, buffer.len());
+}
+
+#[test]
+fn writes_a_handlebars_exception_with_no_position() {
+    let buffer = encode_default("{{#*inline \"x\"}}a{{else}}b{{/inline}}");
+    let mut cursor = Cursor {
+        bytes: &buffer,
+        position: 0,
+    };
+    let (message, position, form) = read_handlebars_failure(&mut cursor);
+    assert_eq!(message, "Unexpected inverse block on decorator");
+    assert_eq!(position, None);
+    assert_eq!(form, HandlebarsErrorForm::Exception as u8);
+    assert_eq!(cursor.position, buffer.len());
+}
+
+#[test]
+fn writes_handlebars_errors_when_recovering() {
+    let options = PreprocessOptions {
+        recover: true,
+        ..Default::default()
+    };
+    let buffer = encode("{{#foo}}{{/bar}}", &options);
+    let message = "foo doesn't match bar - 1:3";
+    let start = buffer
+        .windows(message.len())
+        .position(|window| window == message.as_bytes())
+        .expect("the message is in the buffer");
+    assert_eq!(buffer[start - 5], ErrorForm::Handlebars as u8);
+    let mut expected = vec![1, SpanForm::Offsets as u8];
+    expected.extend(u32_bytes(&[3, 6, 1, 3, 1, 6]));
+    expected.push(HandlebarsErrorForm::Exception as u8);
+    let end = start + message.len();
+    assert_eq!(buffer[end..end + expected.len()], expected);
 }

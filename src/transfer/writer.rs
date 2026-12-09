@@ -3,7 +3,7 @@
 
 use super::offsets::SourceOffsets;
 use crate::ast::StripFlags;
-use crate::source::SourceSpan;
+use crate::source::{Position, SourceSpan};
 
 /// The string header that says the string is a slice of the source.
 pub const SOURCE_SLICE: u32 = u32::MAX;
@@ -61,6 +61,11 @@ impl<'s> Writer<'s> {
     /// The UTF-16 offset of a byte offset into the source.
     pub(super) fn get_utf16_offset(&self, byte: usize) -> u32 {
         self.offsets.get_utf16_offset(byte)
+    }
+
+    /// The line and column of a byte offset into the source.
+    pub(super) fn get_position(&self, byte: usize) -> Position {
+        self.offsets.get_position(byte)
     }
 
     /// Writes a string as a slice of the source when it can be found near

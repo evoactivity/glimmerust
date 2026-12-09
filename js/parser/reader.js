@@ -141,15 +141,65 @@ export function readStripFlags() {
   return { open: (flags & 1) !== 0, close: (flags & 2) !== 0 };
 }
 
-/** Reads an error, which is a SyntaxError with a location, or a plain Error. */
+// The first byte of an error, as `ErrorForm` in src/transfer/errors.rs.
+const SYNTAX_ERROR = 0;
+const HANDLEBARS_ERROR = 2;
+
+// The kind of a Handlebars error, as `HandlebarsErrorForm` in
+// src/transfer/errors.rs.
+const LEXICAL_ERROR = 0;
+const PARSE_ERROR = 1;
+
+/**
+ * Reads an error, which is a SyntaxError with a location, an error from the
+ * Handlebars parser, or a plain Error.
+ */
 export function readParseError() {
-  const isSyntaxError = readU8() === 0;
+  const form = readU8();
   const error = new Error(readString());
-  if (isSyntaxError) {
+  if (form === SYNTAX_ERROR) {
     const code = readString();
     error.name = "SyntaxError";
     error.location = readSpan();
     error.code = code;
+  } else if (form === HANDLEBARS_ERROR) {
+    readHandlebarsErrorDetails(error);
   }
   return error;
+}
+
+/**
+ * Gives a Handlebars error the properties that `@handlebars/parser` gives
+ * it, as far as the port knows them, and a `location` like a syntax error's.
+ * Lines count from 1 and columns from 0, as Jison counts them.
+ */
+function readHandlebarsErrorDetails(error) {
+  let location;
+  let start;
+  let end;
+  if (readBool()) {
+    location = readSpan();
+    start = { line: readU32(), column: readU32() };
+    end = { line: readU32(), column: readU32() };
+  }
+  const kind = readU8();
+  if (kind === LEXICAL_ERROR || kind === PARSE_ERROR) {
+    // Jison's `hash.line` counts the line breaks the lexer has read, which
+    // is the end line of the token it stopped at, counted from 0.
+    const line = end === undefined ? undefined : end.line - 1;
+    if (kind === LEXICAL_ERROR) {
+      error.hash = { text: "", token: null, line };
+    } else {
+      const token = readString();
+      error.hash = { text: location?.asString() ?? "", token, line };
+    }
+  } else if (location !== undefined) {
+    error.lineNumber = start.line;
+    error.endLineNumber = end.line;
+    error.column = start.column;
+    error.endColumn = end.column;
+  }
+  if (location !== undefined) {
+    error.location = location;
+  }
 }

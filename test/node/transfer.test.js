@@ -67,6 +67,77 @@ describe("reading the tree from the transfer buffer", function () {
     }
   });
 
+  it("reads a Handlebars parse error with a hash and a location", function () {
+    const error = catchError(() => preprocess("😀\n{{a b=}}"));
+    expect(error.name).to.equal("Error");
+    expect(error.message).to.match(/^Parse error on line 2:/);
+    expect(error.hash).to.deep.equal({ text: "}}", token: "CLOSE", line: 1 });
+    expect(describeLocation(error.location)).to.deep.equal([2, 6, 2, 8, "}}"]);
+  });
+
+  it("reads a Handlebars lexical error with a hash and a location", function () {
+    const error = catchError(() => preprocess("a\n\n{{foo.[bar}}"));
+    expect(error.message).to.match(/^Lexical error on line 3\./);
+    expect(error.hash).to.deep.equal({ text: "", token: null, line: 2 });
+    expect(describeLocation(error.location)).to.deep.equal([3, 6, 3, 6, ""]);
+  });
+
+  it("reads a Handlebars exception with its line and column", function () {
+    const error = catchError(() => preprocess("é😀{{#a}}\n{{/b}}"));
+    expect(error.message).to.equal("a doesn't match b - 1:6");
+    expect(error.hash).to.equal(undefined);
+    expect({
+      lineNumber: error.lineNumber,
+      endLineNumber: error.endLineNumber,
+      column: error.column,
+      endColumn: error.endColumn,
+    }).to.deep.equal({
+      lineNumber: 1,
+      endLineNumber: 1,
+      column: 6,
+      endColumn: 7,
+    });
+    expect(describeLocation(error.location)).to.deep.equal([1, 6, 1, 7, "a"]);
+  });
+
+  it("reads a Handlebars exception that has no location", function () {
+    const error = catchError(() =>
+      preprocess('{{#*inline "x"}}a{{else}}b{{/inline}}'),
+    );
+    expect(error.message).to.equal("Unexpected inverse block on decorator");
+    expect(error.lineNumber).to.equal(undefined);
+    expect(error.location).to.equal(undefined);
+  });
+
+  it("gives Handlebars errors locations when recovering", function () {
+    const { errors } = preprocess("{{#a}}{{#b}}x", { recover: true });
+    expect(errors.map((error) => error.message.split("\n")[0])).to.deep.equal([
+      "Parse error on line 1:",
+      "a is not closed - 1:3",
+    ]);
+    const [parseError, unclosed] = errors;
+    expect(parseError.hash).to.deep.equal({ text: "", token: "EOF", line: 0 });
+    expect(describeLocation(parseError.location)).to.deep.equal([
+      1,
+      13,
+      1,
+      13,
+      "",
+    ]);
+    expect([
+      unclosed.lineNumber,
+      unclosed.column,
+      unclosed.endColumn,
+    ]).to.deep.equal([1, 3, 4]);
+    expect(describeLocation(unclosed.location)).to.deep.equal([
+      1,
+      3,
+      1,
+      4,
+      "a",
+    ]);
+  });
+
   it("reads the buffer after the WebAssembly memory grows", function () {
     const large = `<p>${"x".repeat(4_000_000)}&amp;</p>`;
     const [element] = preprocess(large).body;
@@ -74,3 +145,18 @@ describe("reading the tree from the transfer buffer", function () {
     expect(preprocess("<b></b>").body[0].tag).to.equal("b");
   });
 });
+
+function catchError(callback) {
+  try {
+    callback();
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected an error");
+}
+
+/** The start and end lines and columns of a span, and its text. */
+function describeLocation(location) {
+  const { startPosition: start, endPosition: end } = location;
+  return [start.line, start.column, end.line, end.column, location.asString()];
+}

@@ -63,6 +63,19 @@ impl<'s> SourceOffsets<'s> {
         self.utf16_by_byte[byte.min(self.text.len())]
     }
 
+    /// The line, counted from 1, and the column, in UTF-16 code units counted
+    /// from 0, of a byte offset. Lines end where Jison's lexer ends them,
+    /// which is also where [crate::source::Source] ends them.
+    pub(super) fn get_position(&self, byte: usize) -> Position {
+        let byte = byte.min(self.text.len());
+        let line = self.line_starts.partition_point(|&start| start <= byte);
+        let line_start = self.line_starts[line - 1];
+        Position {
+            line,
+            column: (self.get_utf16_offset(byte) - self.get_utf16_offset(line_start)) as usize,
+        }
+    }
+
     /// The byte offset where `text` is found in the source, searching from
     /// the start of `span`.
     pub(super) fn find_in_span(&self, text: &str, span: &SourceSpan) -> Option<usize> {
@@ -138,6 +151,20 @@ mod tests {
     fn ends_lines_at_a_lone_carriage_return() {
         let offsets = SourceOffsets::new("a\rbc");
         assert_eq!(offsets.find_in_span("c", &hbs_span(2, 1, 2)), Some(3));
+    }
+
+    #[test]
+    fn gives_lines_and_utf16_columns() {
+        let offsets = SourceOffsets::new("a\r\n😀b\rc");
+        let position = |byte| {
+            let Position { line, column } = offsets.get_position(byte);
+            (line, column)
+        };
+        assert_eq!(position(0), (1, 0));
+        assert_eq!(position(3), (2, 0));
+        assert_eq!(position(7), (2, 2));
+        assert_eq!(position(9), (3, 0));
+        assert_eq!(position(100), (3, 1));
     }
 
     #[test]
