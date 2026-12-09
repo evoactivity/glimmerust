@@ -7,9 +7,8 @@
 //! count, then for each tag the UTF-16 offset where it starts and the index
 //! of its first token and of the token after its last.
 //!
-//! JavaScript tokens have the lines that typescript-estree gives, which end
-//! at `\r\n`, `\n`, `\r`, U+2028 and U+2029. Template tokens have the lines
-//! that ember-estree gives, which end only at `\n`.
+//! Lines end at `\r\n`, `\n`, `\r`, U+2028 and U+2029, as typescript-estree
+//! ends them, in template tokens too.
 
 use super::writer::Writer;
 use crate::estree::{FileTokens, Token, TokenKind};
@@ -39,58 +38,8 @@ pub enum TokenCode {
     TemplateText = 13,
 }
 
-/// The byte offsets where lines start, by both rules.
-struct LineStarts {
-    /// Lines that end at `\n`.
-    newline: Vec<usize>,
-    /// Lines that end at `\r\n`, `\n`, `\r`, U+2028 or U+2029. Empty when
-    /// the source has no line ends other than `\n`, as both are the same.
-    javascript: Vec<usize>,
-}
-
-impl LineStarts {
-    fn new(source: &str) -> LineStarts {
-        let bytes = source.as_bytes();
-        let mut newline = vec![0];
-        let mut javascript = vec![0];
-        let mut has_other_line_ends = false;
-        for (index, &byte) in bytes.iter().enumerate() {
-            let next = bytes.get(index + 1).copied();
-            if byte == b'\n' {
-                newline.push(index + 1);
-                javascript.push(index + 1);
-            } else if byte == b'\r' && next != Some(b'\n') {
-                has_other_line_ends = true;
-                javascript.push(index + 1);
-            } else if byte == 0xe2 && next == Some(0x80) {
-                // U+2028 and U+2029 are E2 80 A8 and E2 80 A9.
-                if matches!(bytes.get(index + 2), Some(0xa8 | 0xa9)) {
-                    has_other_line_ends = true;
-                    javascript.push(index + 3);
-                }
-            }
-        }
-        if !has_other_line_ends {
-            javascript = Vec::new();
-        }
-        LineStarts {
-            newline,
-            javascript,
-        }
-    }
-
-    fn get(&self, is_template: bool) -> &[usize] {
-        if is_template || self.javascript.is_empty() {
-            &self.newline
-        } else {
-            &self.javascript
-        }
-    }
-}
-
 impl Writer<'_> {
-    pub(super) fn write_tokens(&mut self, file: &FileTokens, source: &str) {
-        let lines = LineStarts::new(source);
+    pub(super) fn write_tokens(&mut self, file: &FileTokens) {
         // The index of each token in the written list, which differs from
         // its index in `file.tokens` after a token written as two.
         let mut written_index = Vec::with_capacity(file.tokens.len() + 1);
@@ -101,33 +50,22 @@ impl Writer<'_> {
         }
         written_index.push(count);
         self.write_u32(count);
-        // Tokens are in source order, so each table is read with a cursor
-        // that moves from the line of the last lookup.
-        let mut template_cursor = LineCursor::default();
-        let mut javascript_cursor = LineCursor::default();
         for token in &file.tokens {
-            let (code, is_template) = match token.kind {
-                TokenKind::Boolean => (TokenCode::Boolean, false),
-                TokenKind::Identifier => (TokenCode::Identifier, false),
-                TokenKind::Keyword => (TokenCode::Keyword, false),
-                TokenKind::Null => (TokenCode::Null, false),
-                TokenKind::Numeric => (TokenCode::Numeric, false),
-                TokenKind::Punctuator => (TokenCode::Punctuator, false),
-                TokenKind::RegularExpression => (TokenCode::RegularExpression, false),
-                TokenKind::String => (TokenCode::String, false),
-                TokenKind::Template => (TokenCode::Template, false),
-                TokenKind::PrivateIdentifier => (TokenCode::PrivateIdentifier, false),
-                TokenKind::TemplateTag => (TokenCode::Punctuator, true),
-                TokenKind::TemplateWord => (TokenCode::TemplateWord, true),
-                TokenKind::TemplatePunctuator => (TokenCode::TemplatePunctuator, true),
-                TokenKind::TemplateComment => (TokenCode::TemplateComment, true),
-                TokenKind::TemplateText => (TokenCode::TemplateText, true),
-            };
-            let line_starts = lines.get(is_template);
-            let cursor = if is_template {
-                &mut template_cursor
-            } else {
-                &mut javascript_cursor
+            let code = match token.kind {
+                TokenKind::Boolean => TokenCode::Boolean,
+                TokenKind::Identifier => TokenCode::Identifier,
+                TokenKind::Keyword => TokenCode::Keyword,
+                TokenKind::Null => TokenCode::Null,
+                TokenKind::Numeric => TokenCode::Numeric,
+                TokenKind::Punctuator | TokenKind::TemplateTag => TokenCode::Punctuator,
+                TokenKind::RegularExpression => TokenCode::RegularExpression,
+                TokenKind::String => TokenCode::String,
+                TokenKind::Template => TokenCode::Template,
+                TokenKind::PrivateIdentifier => TokenCode::PrivateIdentifier,
+                TokenKind::TemplateWord => TokenCode::TemplateWord,
+                TokenKind::TemplatePunctuator => TokenCode::TemplatePunctuator,
+                TokenKind::TemplateComment => TokenCode::TemplateComment,
+                TokenKind::TemplateText => TokenCode::TemplateText,
             };
             let start = self.get_utf16_offset(token.span.start as usize);
             let end = self.get_utf16_offset(token.span.end as usize);
@@ -135,14 +73,12 @@ impl Writer<'_> {
                 // ember-estree reads a template one UTF-16 code unit at a
                 // time, so a character outside the Basic Multilingual Plane
                 // is two punctuators, each half of a surrogate pair.
-                let (line, column) =
-                    self.get_line_and_column(token.span.start, line_starts, cursor);
+                let (line, column) = self.get_line_and_column(token.span.start);
                 self.write_token(code, start, start + 1, (line, column), (line, column + 1));
                 self.write_token(code, start + 1, end, (line, column + 1), (line, column + 2));
             } else {
-                let start_position =
-                    self.get_line_and_column(token.span.start, line_starts, cursor);
-                let end_position = self.get_line_and_column(token.span.end, line_starts, cursor);
+                let start_position = self.get_line_and_column(token.span.start);
+                let end_position = self.get_line_and_column(token.span.end);
                 // A template comment's range starts one UTF-16 code unit after
                 // the comment, but its `loc` is the comment's.
                 let range_start = if token.kind == TokenKind::TemplateComment {
@@ -187,38 +123,9 @@ impl Writer<'_> {
     }
 
     /// The line, counted from 1, and the UTF-16 column of a byte offset.
-    fn get_line_and_column(
-        &self,
-        byte: u32,
-        line_starts: &[usize],
-        cursor: &mut LineCursor,
-    ) -> (u32, u32) {
-        let byte = byte as usize;
-        let index = cursor.find(line_starts, byte);
-        let column = self.get_utf16_offset(byte) - self.get_utf16_offset(line_starts[index]);
-        (index as u32 + 1, column)
-    }
-}
-
-/// The index of the line found last in a table of line starts.
-#[derive(Default)]
-struct LineCursor {
-    index: usize,
-}
-
-impl LineCursor {
-    /// The index of the line that holds `byte`. `line_starts` starts with 0.
-    fn find(&mut self, line_starts: &[usize], byte: usize) -> usize {
-        while self.index > 0 && line_starts[self.index] > byte {
-            self.index -= 1;
-        }
-        while line_starts
-            .get(self.index + 1)
-            .is_some_and(|&start| start <= byte)
-        {
-            self.index += 1;
-        }
-        self.index
+    fn get_line_and_column(&self, byte: u32) -> (u32, u32) {
+        let position = self.get_position(byte as usize);
+        (position.line as u32, position.column as u32)
     }
 }
 

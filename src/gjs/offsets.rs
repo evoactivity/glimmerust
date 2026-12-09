@@ -1,6 +1,6 @@
 //! Converts byte offsets into a whole file to what JavaScript counts.
 
-use crate::source::{LineIndex, Position};
+use crate::source::{LineBreaks, LineIndex, Position};
 
 pub struct FileOffsets {
     lines: LineIndex,
@@ -25,7 +25,7 @@ impl FileOffsets {
                 .collect()
         };
         FileOffsets {
-            lines: LineIndex::new(text),
+            lines: LineIndex::with_breaks(text, LineBreaks::JavaScript),
             wide_char_starts,
         }
     }
@@ -48,7 +48,7 @@ impl FileOffsets {
     }
 
     /// The line, from 1, and the column, in UTF-16 code units from 0, of a
-    /// byte offset. A line ends at `\n`, or at a `\r` that no `\n` follows.
+    /// byte offset. Lines end at [LineBreaks::JavaScript].
     pub fn position(&self, byte: usize) -> Position {
         let line_index = self.lines.line_index(byte);
         let line_start = self.lines.line_start(line_index);
@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn gives_lines_and_columns() {
-        let offsets = FileOffsets::new("ab\r\n\u{1f600}c\rd");
+        let offsets = FileOffsets::new("ab\r\n\u{1f600}c\rd\u{2028}e");
         let position = |byte| {
             let Position { line, column } = offsets.position(byte);
             (line, column)
@@ -85,5 +85,6 @@ mod tests {
         assert_eq!(position(4), (2, 0));
         assert_eq!(position(8), (2, 2));
         assert_eq!(position(10), (3, 0));
+        assert_eq!(position(14), (4, 0));
     }
 }

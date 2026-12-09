@@ -1,15 +1,35 @@
+/// Which characters end a line. A `\r\n` is one break in both, placed at
+/// its `\n`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineBreaks {
+    /// `\n`, `\r\n` and a `\r` that no `\n` follows, as Glimmer's
+    /// Handlebars parser and HTML tokenizer count them. Template spans and
+    /// `preprocess` use this.
+    Template,
+    /// Those and U+2028 and U+2029, the line terminators of ECMAScript,
+    /// which ESLint and typescript-estree count. Every `loc` that
+    /// `parseFile` gives uses this.
+    JavaScript,
+}
+
 /// The line breaks of a text and its characters outside ASCII, found once so
 /// that lines, columns and byte offsets convert without reading the text
 /// again. Columns count UTF-16 code units.
 #[derive(Clone, Debug)]
 pub struct LineIndex {
-    /// The byte offset of the character that ends each line, which is a
-    /// `\n`, or a `\r` that no `\n` follows.
-    newline_offsets: Vec<usize>,
+    /// The break that ends each line, by the rule the index was built with.
+    breaks: Vec<LineBreak>,
     /// Every character outside ASCII, in order. The text between two of them
     /// is ASCII, where a byte is one UTF-16 code unit.
     wide_chars: Vec<WideChar>,
     text_length: usize,
+}
+
+/// Where a line break starts and ends, in bytes.
+#[derive(Clone, Copy, Debug)]
+struct LineBreak {
+    start: usize,
+    end: usize,
 }
 
 /// Where a character outside ASCII starts and ends, in bytes and in UTF-16
@@ -23,9 +43,14 @@ struct WideChar {
 }
 
 impl LineIndex {
+    /// An index whose lines end where Glimmer's parsers end them.
     pub fn new(text: &str) -> LineIndex {
+        LineIndex::with_breaks(text, LineBreaks::Template)
+    }
+
+    pub fn with_breaks(text: &str, rule: LineBreaks) -> LineIndex {
         LineIndex {
-            newline_offsets: line_end_offsets(text),
+            breaks: find_line_breaks(text, rule),
             wide_chars: wide_chars(text),
             text_length: text.len(),
         }
@@ -33,31 +58,30 @@ impl LineIndex {
 
     /// The number of lines, which is one more than the number of breaks.
     pub fn line_count(&self) -> usize {
-        self.newline_offsets.len() + 1
+        self.breaks.len() + 1
     }
 
     /// The index, from 0, of the line that holds `offset`. An offset on a
     /// line break belongs to the line the break ends.
     pub fn line_index(&self, offset: usize) -> usize {
-        self.newline_offsets
-            .partition_point(|&newline| newline < offset)
+        self.breaks
+            .partition_point(|line_break| line_break.start < offset)
     }
 
     /// The byte offset where a line starts.
     pub fn line_start(&self, line_index: usize) -> usize {
         match line_index {
             0 => 0,
-            _ => self.newline_offsets[line_index - 1] + 1,
+            _ => self.breaks[line_index - 1].end,
         }
     }
 
     /// The byte offset of the break that ends a line, or the end of the text
     /// for the last line.
     pub fn line_end(&self, line_index: usize) -> usize {
-        self.newline_offsets
+        self.breaks
             .get(line_index)
-            .copied()
-            .unwrap_or(self.text_length)
+            .map_or(self.text_length, |line_break| line_break.start)
     }
 
     /// The UTF-16 code units in the text before `offset`, which must be
@@ -97,20 +121,31 @@ impl LineIndex {
     }
 }
 
-/// The byte offsets of the line breaks in `text`. A lone `\r` is a line
-/// break, as it is for the Handlebars parser and the HTML tokenizer. Upstream
-/// `Source` only counts `\n`, which makes its locations disagree with theirs
-/// after a lone `\r`.
-fn line_end_offsets(text: &str) -> Vec<usize> {
+/// The line breaks of `text` by `rule`. Upstream `Source` only counts `\n`,
+/// which makes its locations disagree with its own parsers' after a lone
+/// `\r`, so templates count a lone `\r` too.
+fn find_line_breaks(text: &str, rule: LineBreaks) -> Vec<LineBreak> {
     let bytes = text.as_bytes();
-    bytes
-        .iter()
-        .enumerate()
-        .filter(|&(index, &byte)| {
-            byte == b'\n' || (byte == b'\r' && bytes.get(index + 1) != Some(&b'\n'))
-        })
-        .map(|(index, _)| index)
-        .collect()
+    let mut breaks = Vec::new();
+    for (index, &byte) in bytes.iter().enumerate() {
+        let length = match byte {
+            b'\n' => 1,
+            b'\r' if bytes.get(index + 1) != Some(&b'\n') => 1,
+            // U+2028 and U+2029 are E2 80 A8 and E2 80 A9 in UTF-8.
+            0xe2 if rule == LineBreaks::JavaScript
+                && bytes.get(index + 1) == Some(&0x80)
+                && matches!(bytes.get(index + 2), Some(0xa8 | 0xa9)) =>
+            {
+                3
+            }
+            _ => continue,
+        };
+        breaks.push(LineBreak {
+            start: index,
+            end: index + length,
+        });
+    }
+    breaks
 }
 
 fn wide_chars(text: &str) -> Vec<WideChar> {
@@ -170,5 +205,24 @@ mod tests {
         assert_eq!(index.line_start(2), 7);
         assert_eq!(index.line_end(2), 9);
         assert_eq!(index.line_end(3), 11);
+    }
+
+    #[test]
+    fn only_javascript_lines_end_at_the_unicode_separators() {
+        let text = "a\u{2028}b\u{2029}c\r\nd\re\nf";
+        let template = LineIndex::new(text);
+        assert_eq!(template.line_count(), 4);
+        assert_eq!(template.line_index(4), 0);
+
+        let javascript = LineIndex::with_breaks(text, LineBreaks::JavaScript);
+        assert_eq!(javascript.line_count(), 6);
+        assert_eq!(javascript.line_end(0), 1);
+        assert_eq!(javascript.line_start(1), 4);
+        assert_eq!(javascript.line_index(1), 0);
+        assert_eq!(javascript.line_index(4), 1);
+        assert_eq!(javascript.line_start(2), 8);
+        assert_eq!(javascript.line_start(3), 11);
+        assert_eq!(javascript.line_start(4), 13);
+        assert_eq!(javascript.line_start(5), 15);
     }
 }

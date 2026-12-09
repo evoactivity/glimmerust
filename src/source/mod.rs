@@ -13,7 +13,7 @@ mod slice;
 mod source;
 mod span;
 
-pub(crate) use lines::LineIndex;
+pub(crate) use lines::{LineBreaks, LineIndex};
 pub use location::{InvisibleKind, Location, Position, Span, BROKEN_LOCATION, UNKNOWN_POSITION};
 pub use offset::SourceOffset;
 pub use slice::SourceSlice;

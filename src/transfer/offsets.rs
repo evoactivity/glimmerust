@@ -1,7 +1,7 @@
 //! Converts between byte offsets, UTF-16 offsets and lines and columns of
 //! the source, for writing spans and finding strings in the source.
 
-use crate::source::{Position, SourceSpan};
+use crate::source::{LineBreaks, LineIndex, Position, SourceSpan};
 
 /// How far past a string's length to search the span of the node that holds
 /// it. Strings sit near the start of their node, such as a name after `@` or
@@ -16,13 +16,14 @@ pub(super) struct SourceOffsets<'s> {
     utf16_by_byte: Vec<u32>,
     /// The byte offset of each UTF-16 offset. It is empty for ASCII text.
     byte_by_utf16: Vec<u32>,
-    /// The byte offset where each line starts. A line ends at `\n`, or at a
-    /// `\r` that no `\n` follows, as in [crate::source::Source].
-    line_starts: Vec<usize>,
+    /// The lines, by the rule of the output: [LineBreaks::Template] for a
+    /// template, which also reads the Handlebars lines and columns of its
+    /// spans, and [LineBreaks::JavaScript] for a whole file.
+    lines: LineIndex,
 }
 
 impl<'s> SourceOffsets<'s> {
-    pub(super) fn new(text: &'s str) -> SourceOffsets<'s> {
+    pub(super) fn new(text: &'s str, line_breaks: LineBreaks) -> SourceOffsets<'s> {
         let mut utf16_by_byte = Vec::new();
         let mut byte_by_utf16 = Vec::new();
         if !text.is_ascii() {
@@ -40,18 +41,11 @@ impl<'s> SourceOffsets<'s> {
             utf16_by_byte.push(utf16);
             byte_by_utf16.push(text.len() as u32);
         }
-        let bytes = text.as_bytes();
-        let mut line_starts = vec![0];
-        for (index, &byte) in bytes.iter().enumerate() {
-            if byte == b'\n' || (byte == b'\r' && bytes.get(index + 1) != Some(&b'\n')) {
-                line_starts.push(index + 1);
-            }
-        }
         SourceOffsets {
             text,
             utf16_by_byte,
             byte_by_utf16,
-            line_starts,
+            lines: LineIndex::with_breaks(text, line_breaks),
         }
     }
 
@@ -64,14 +58,13 @@ impl<'s> SourceOffsets<'s> {
     }
 
     /// The line, counted from 1, and the column, in UTF-16 code units counted
-    /// from 0, of a byte offset. Lines end where Jison's lexer ends them,
-    /// which is also where [crate::source::Source] ends them.
+    /// from 0, of a byte offset, by the rule this was built with.
     pub(super) fn get_position(&self, byte: usize) -> Position {
         let byte = byte.min(self.text.len());
-        let line = self.line_starts.partition_point(|&start| start <= byte);
-        let line_start = self.line_starts[line - 1];
+        let line_index = self.lines.line_index(byte);
+        let line_start = self.lines.line_start(line_index);
         Position {
-            line,
+            line: line_index + 1,
             column: (self.get_utf16_offset(byte) - self.get_utf16_offset(line_start)) as usize,
         }
     }
@@ -107,7 +100,11 @@ impl<'s> SourceOffsets<'s> {
     }
 
     fn get_byte_offset(&self, position: Position) -> Option<usize> {
-        let line_start = *self.line_starts.get(position.line.checked_sub(1)?)?;
+        let line_index = position.line.checked_sub(1)?;
+        if line_index >= self.lines.line_count() {
+            return None;
+        }
+        let line_start = self.lines.line_start(line_index);
         if self.byte_by_utf16.is_empty() {
             return Some(line_start + position.column);
         }
@@ -133,15 +130,18 @@ mod tests {
 
     #[test]
     fn converts_byte_offsets_to_utf16() {
-        let offsets = SourceOffsets::new("😀<b>");
+        let offsets = SourceOffsets::new("😀<b>", LineBreaks::Template);
         assert_eq!(offsets.get_utf16_offset(4), 2);
         assert_eq!(offsets.get_utf16_offset(100), 5);
-        assert_eq!(SourceOffsets::new("ab").get_utf16_offset(1), 1);
+        assert_eq!(
+            SourceOffsets::new("ab", LineBreaks::Template).get_utf16_offset(1),
+            1
+        );
     }
 
     #[test]
     fn finds_text_in_a_line_and_column_span() {
-        let offsets = SourceOffsets::new("x\r\n😀 name");
+        let offsets = SourceOffsets::new("x\r\n😀 name", LineBreaks::Template);
         assert_eq!(offsets.find_in_span("name", &hbs_span(2, 3, 7)), Some(8));
         assert_eq!(offsets.find_in_span("other", &hbs_span(2, 3, 7)), None);
         assert_eq!(offsets.find_in_span("name", &hbs_span(9, 0, 1)), None);
@@ -149,13 +149,13 @@ mod tests {
 
     #[test]
     fn ends_lines_at_a_lone_carriage_return() {
-        let offsets = SourceOffsets::new("a\rbc");
+        let offsets = SourceOffsets::new("a\rbc", LineBreaks::Template);
         assert_eq!(offsets.find_in_span("c", &hbs_span(2, 1, 2)), Some(3));
     }
 
     #[test]
     fn gives_lines_and_utf16_columns() {
-        let offsets = SourceOffsets::new("a\r\n😀b\rc");
+        let offsets = SourceOffsets::new("a\r\n😀b\rc", LineBreaks::Template);
         let position = |byte| {
             let Position { line, column } = offsets.get_position(byte);
             (line, column)
@@ -168,13 +168,27 @@ mod tests {
     }
 
     #[test]
+    fn ends_javascript_lines_at_the_unicode_separators_too() {
+        let text = "a\u{2028}b\u{2029}c";
+        let position = |line_breaks, byte| {
+            let Position { line, column } =
+                SourceOffsets::new(text, line_breaks).get_position(byte);
+            (line, column)
+        };
+        assert_eq!(position(LineBreaks::Template, 8), (1, 4));
+        assert_eq!(position(LineBreaks::JavaScript, 1), (1, 1));
+        assert_eq!(position(LineBreaks::JavaScript, 4), (2, 0));
+        assert_eq!(position(LineBreaks::JavaScript, 8), (3, 0));
+    }
+
+    #[test]
     fn only_searches_near_the_start_of_the_span() {
         let source = format!("{}name", " ".repeat(100));
         let span = SourceSpan::Char {
             start: 0,
             end: source.len(),
         };
-        let offsets = SourceOffsets::new(&source);
+        let offsets = SourceOffsets::new(&source, LineBreaks::Template);
         assert_eq!(offsets.find_in_span("name", &span), None);
         assert_eq!(offsets.find_in_span(" ", &span), Some(0));
     }

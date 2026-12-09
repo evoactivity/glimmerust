@@ -51,6 +51,7 @@ mod writer;
 
 use crate::ast::Template;
 use crate::parser::ParseError;
+use crate::source::LineBreaks;
 use writer::Writer;
 
 pub use errors::{ErrorForm, HandlebarsErrorForm};
@@ -61,7 +62,7 @@ pub use writer::{DEFAULT_STRIP_FLAGS, EMPTY_STRIP_FLAGS, SOURCE_SLICE};
 
 /// Writes the result of parsing `source` into a new buffer.
 pub fn encode_result(result: &Result<Template, ParseError>, source: &str) -> Vec<u8> {
-    let mut writer = Writer::new(source);
+    let mut writer = Writer::new(source, LineBreaks::Template);
     match result {
         Ok(template) => {
             writer.write_u8(0);

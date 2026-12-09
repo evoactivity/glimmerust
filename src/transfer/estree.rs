@@ -8,7 +8,8 @@
 //! - A `Span` is the UTF-16 offsets of its start and end.
 //! - A `GlimmerSpan` is a `Span`, then a `Loc` of the same range.
 //! - A `Loc` is the line and column of the start, then of the end. Lines
-//!   count from 1 and columns from 0, in UTF-16 code units.
+//!   count from 1 and columns from 0, in UTF-16 code units. Lines end at
+//!   [LineBreaks::JavaScript], as in every `loc` of the file.
 //! - A `StripCode` is one byte, as strip flags are.
 //!
 //! The result is one byte that is 0 for a JavaScript file, 1 for a
@@ -20,6 +21,7 @@ use super::write_estree::{write_comment, write_program};
 use super::writer::Writer;
 use crate::estree::{ConvertedFile, FileTokens, GlimmerSpan, Loc, Span, Text};
 use crate::gjs::{FileKind, JsSyntaxError};
+use crate::source::LineBreaks;
 
 impl Writer<'_> {
     pub(super) fn write_text(&mut self, text: &Text) {
@@ -60,7 +62,7 @@ pub fn encode_file(
     tokens: Option<&FileTokens>,
     source: &str,
 ) -> Vec<u8> {
-    let mut writer = Writer::new(source);
+    let mut writer = Writer::new(source, LineBreaks::JavaScript);
     writer.write_u8(match kind {
         FileKind::Gjs => 0,
         FileKind::Gts => 1,
@@ -78,7 +80,7 @@ pub fn encode_file(
     }
     writer.write_bool(tokens.is_some());
     if let Some(tokens) = tokens {
-        writer.write_tokens(tokens, source);
+        writer.write_tokens(tokens);
     }
     writer.into_bytes()
 }

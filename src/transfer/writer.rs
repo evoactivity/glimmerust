@@ -3,7 +3,7 @@
 
 use super::offsets::SourceOffsets;
 use crate::ast::StripFlags;
-use crate::source::{Position, SourceSpan};
+use crate::source::{LineBreaks, Position, SourceSpan};
 
 /// The string header that says the string is a slice of the source.
 pub const SOURCE_SLICE: u32 = u32::MAX;
@@ -21,10 +21,11 @@ pub(super) struct Writer<'s> {
 }
 
 impl<'s> Writer<'s> {
-    pub(super) fn new(source: &'s str) -> Writer<'s> {
+    /// A writer whose lines and columns end lines by `line_breaks`.
+    pub(super) fn new(source: &'s str, line_breaks: LineBreaks) -> Writer<'s> {
         Writer {
             buffer: Vec::with_capacity(source.len() * 2 + 64),
-            offsets: SourceOffsets::new(source),
+            offsets: SourceOffsets::new(source, line_breaks),
         }
     }
 
