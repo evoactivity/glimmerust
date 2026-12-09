@@ -117,13 +117,21 @@ fn keeps_template_errors() {
 #[test]
 fn marks_unconverted_nodes() {
     let source = "foo();\n";
-    let program = convert(source, FileKind::Gjs);
-    let Statement::Expression(statement) = &program.body[0] else {
-        panic!("expected an expression statement");
+    let file = parse_file(source, FileKind::Gjs);
+    let converter = Converter {
+        file: &file,
+        source,
+        is_ts: false,
     };
-    let Expression::Unconverted(call) = &statement.expression else {
-        panic!("expected a placeholder");
+    let Some(node) = file
+        .root
+        .syntax()
+        .descendants()
+        .find(|node| node.kind() == biome_js_syntax::JsSyntaxKind::JS_CALL_EXPRESSION)
+    else {
+        panic!("expected a call");
     };
+    let call = converter.unconverted(&node);
     assert_eq!(get_text(source, &call.biome_kind), "JS_CALL_EXPRESSION");
     assert_eq!(call.span, Span::new(0, 5));
 }

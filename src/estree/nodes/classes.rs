@@ -254,14 +254,6 @@ pub struct TsClassIndexSignature {
     pub span: Span,
 }
 
-/// A private member name such as `#a`, whose `name` leaves out the `#`.
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(any(), transfer(type_name = "PrivateIdentifier"))]
-pub struct ClassPrivateName {
-    pub name: Text,
-    pub span: Span,
-}
-
 /// A constructor parameter with a modifier, such as `private a: T`.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(any(), transfer(type_name = "TSParameterProperty"))]

@@ -243,13 +243,6 @@ export function readTsClassIndexSignature() {
   return { type: "TSIndexSignature", parameters, typeAnnotation, readonly, static: static_, accessibility, start, end };
 }
 
-export function readClassPrivateName() {
-  const name = readString();
-  const start = readU32();
-  const end = readU32();
-  return { type: "PrivateIdentifier", name, start, end };
-}
-
 export function readTsParameterProperty() {
   const accessibility = readU8() === 0 ? null : readString();
   const decorators = readList(readDecorator);
@@ -335,20 +328,68 @@ export function readExpression() {
     case 7:
       return readGlimmerTemplate();
     case 8:
-      return readFunctionExpression();
+      return readMemberExpression();
     case 9:
-      return readArrowFunctionExpression();
+      return readCallExpression();
     case 10:
-      return readTsEmptyBodyFunctionExpression();
+      return readNewExpression();
     case 11:
-      return readClassExpression();
+      return readChainExpression();
     case 12:
-      return readClassPrivateName();
+      return readChainNonNullExpression();
     case 13:
-      return readRecoveredIdentifier();
+      return readParenthesizedExpression();
     case 14:
-      return readRecoveredSequence();
+      return readThisExpression();
     case 15:
+      return readSuper();
+    case 16:
+      return readArrayExpression();
+    case 17:
+      return readObjectExpression();
+    case 18:
+      return readSpreadElement();
+    case 19:
+      return readAwaitExpression();
+    case 20:
+      return readBinaryExpression();
+    case 21:
+      return readLogicalExpression();
+    case 22:
+      return readUnaryExpression();
+    case 23:
+      return readUpdateExpression();
+    case 24:
+      return readAssignmentExpression();
+    case 25:
+      return readConditionalExpression();
+    case 26:
+      return readSequenceExpression();
+    case 27:
+      return readYieldExpression();
+    case 28:
+      return readImportExpression();
+    case 29:
+      return readMetaProperty();
+    case 30:
+      return readPrivateName();
+    case 31:
+      return readTemplateLiteral();
+    case 32:
+      return readTaggedTemplateExpression();
+    case 33:
+      return readFunctionExpression();
+    case 34:
+      return readArrowFunctionExpression();
+    case 35:
+      return readTsEmptyBodyFunctionExpression();
+    case 36:
+      return readClassExpression();
+    case 37:
+      return readRecoveredIdentifier();
+    case 38:
+      return readRecoveredSequence();
+    case 39:
       return readUnconverted();
     default:
       throw new Error("Unknown Expression in the transfer buffer");
@@ -358,12 +399,218 @@ export function readExpression() {
 export function readObjectMember() {
   switch (readU8()) {
     case 0:
-      return readRecoveredSpread();
+      return readProperty();
     case 1:
+      return readSpreadElement();
+    case 2:
+      return readRecoveredSpread();
+    case 3:
       return readUnconverted();
     default:
       throw new Error("Unknown ObjectMember in the transfer buffer");
   }
+}
+
+export function readMemberExpression() {
+  const object = readExpression();
+  const property = readExpression();
+  const optional = readBool();
+  const computed = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "MemberExpression", object, property, optional, computed, start, end };
+}
+
+export function readCallExpression() {
+  const callee = readExpression();
+  const typeArguments = readU8() === 0 ? null : readTsTypeParameterInstantiation();
+  const arguments_ = readList(readExpression);
+  const optional = readBool();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "CallExpression", callee, typeArguments, arguments: arguments_, optional, start, end }
+    : { type: "CallExpression", callee, arguments: arguments_, optional, start, end };
+}
+
+export function readNewExpression() {
+  const callee = readExpression();
+  const typeArguments = readU8() === 0 ? null : readTsTypeParameterInstantiation();
+  const arguments_ = readList(readExpression);
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "NewExpression", callee, typeArguments, arguments: arguments_, start, end }
+    : { type: "NewExpression", callee, arguments: arguments_, start, end };
+}
+
+export function readChainExpression() {
+  const expression = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "ChainExpression", expression, start, end };
+}
+
+export function readChainNonNullExpression() {
+  const expression = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TSNonNullExpression", expression, start, end };
+}
+
+export function readParenthesizedExpression() {
+  const expression = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "ParenthesizedExpression", expression, start, end };
+}
+
+export function readThisExpression() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "ThisExpression", start, end };
+}
+
+export function readSuper() {
+  const start = readU32();
+  const end = readU32();
+  return { type: "Super", start, end };
+}
+
+export function readArrayExpression() {
+  const elements = readList(() => readU8() === 0 ? null : readExpression());
+  const start = readU32();
+  const end = readU32();
+  return { type: "ArrayExpression", elements, start, end };
+}
+
+export function readObjectExpression() {
+  const properties = readList(readObjectMember);
+  const start = readU32();
+  const end = readU32();
+  return { type: "ObjectExpression", properties, start, end };
+}
+
+export function readProperty() {
+  const kind = readString();
+  const key = readExpression();
+  const value = readExpression();
+  const method = readBool();
+  const shorthand = readBool();
+  const computed = readBool();
+  const optional = readBool();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "Property", kind, key, value, method, shorthand, computed, optional, start, end }
+    : { type: "Property", kind, key, value, method, shorthand, computed, start, end };
+}
+
+export function readSpreadElement() {
+  const argument = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "SpreadElement", argument, start, end };
+}
+
+export function readAwaitExpression() {
+  const argument = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "AwaitExpression", argument, start, end };
+}
+
+export function readBinaryExpression() {
+  const left = readExpression();
+  const operator = readString();
+  const right = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "BinaryExpression", left, operator, right, start, end };
+}
+
+export function readLogicalExpression() {
+  const left = readExpression();
+  const operator = readString();
+  const right = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "LogicalExpression", left, operator, right, start, end };
+}
+
+export function readUnaryExpression() {
+  const operator = readString();
+  const argument = readExpression();
+  const prefix = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "UnaryExpression", operator, argument, prefix, start, end };
+}
+
+export function readUpdateExpression() {
+  const operator = readString();
+  const prefix = readBool();
+  const argument = readAssignmentTarget();
+  const start = readU32();
+  const end = readU32();
+  return { type: "UpdateExpression", operator, prefix, argument, start, end };
+}
+
+export function readAssignmentExpression() {
+  const operator = readString();
+  const left = readAssignmentTarget();
+  const right = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "AssignmentExpression", operator, left, right, start, end };
+}
+
+export function readConditionalExpression() {
+  const test = readExpression();
+  const consequent = readExpression();
+  const alternate = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "ConditionalExpression", test, consequent, alternate, start, end };
+}
+
+export function readSequenceExpression() {
+  const expressions = readList(readExpression);
+  const start = readU32();
+  const end = readU32();
+  return { type: "SequenceExpression", expressions, start, end };
+}
+
+export function readYieldExpression() {
+  const delegate = readBool();
+  const argument = readU8() === 0 ? null : readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "YieldExpression", delegate, argument, start, end };
+}
+
+export function readImportExpression() {
+  const source = readExpression();
+  const options = readU8() === 0 ? null : readExpression();
+  const phase = readU8() === 0 ? null : readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "ImportExpression", source, options, phase, start, end };
+}
+
+export function readMetaProperty() {
+  const meta = readExpression();
+  const property = readExpression();
+  const start = readU32();
+  const end = readU32();
+  return { type: "MetaProperty", meta, property, start, end };
+}
+
+export function readPrivateName() {
+  const name = readString();
+  const start = readU32();
+  const end = readU32();
+  return { type: "PrivateIdentifier", name, start, end };
 }
 
 export function readFunctionDeclaration() {
@@ -945,6 +1192,39 @@ export function readBigIntLiteral() {
   const start = readU32();
   const end = readU32();
   return { type: "Literal", value: BigInt(bigint), raw, bigint, start, end };
+}
+
+export function readTemplateLiteral() {
+  const quasis = readList(readTemplateElement);
+  const expressions = readList(readExpression);
+  const start = readU32();
+  const end = readU32();
+  return { type: "TemplateLiteral", quasis, expressions, start, end };
+}
+
+export function readTemplateElement() {
+  const value = readTemplateElementValue();
+  const tail = readBool();
+  const start = readU32();
+  const end = readU32();
+  return { type: "TemplateElement", value, tail, start, end };
+}
+
+export function readTemplateElementValue() {
+  const raw = readString();
+  const cooked = readU8() === 0 ? null : readString();
+  return { raw, cooked };
+}
+
+export function readTaggedTemplateExpression() {
+  const tag = readExpression();
+  const typeArguments = readU8() === 0 ? null : readTsTypeParameterInstantiation();
+  const quasi = readTemplateLiteral();
+  const start = readU32();
+  const end = readU32();
+  return isTs
+    ? { type: "TaggedTemplateExpression", tag, typeArguments, quasi, start, end }
+    : { type: "TaggedTemplateExpression", tag, quasi, start, end };
 }
 
 export function readImportDeclaration() {

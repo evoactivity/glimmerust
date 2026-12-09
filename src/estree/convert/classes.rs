@@ -661,7 +661,7 @@ impl Converter<'_> {
 
     fn convert_private_member_name(&self, name: &JsPrivateClassMemberName) -> Expression {
         self.convert_required(name.id_token(), name.syntax(), 1, |token| {
-            Expression::ClassPrivateName(Box::new(ClassPrivateName {
+            Expression::PrivateName(Box::new(PrivateName {
                 name: self.make_identifier(token).name,
                 span: self.span(name.syntax()),
             }))
@@ -1159,7 +1159,7 @@ mod tests {
         assert!(method.r#static);
         assert_eq!(method.decorators.len(), 1);
         assert_eq!(method.span, Span::new(10, 31));
-        let Expression::ClassPrivateName(name) = &get_method(&members[1]).key else {
+        let Expression::PrivateName(name) = &get_method(&members[1]).key else {
             panic!("expected a private name");
         };
         assert_eq!(get_text(source, &name.name), "g");
@@ -1207,7 +1207,7 @@ mod tests {
         assert!(get_property(&members[2]).definite);
         assert!(matches!(
             get_property(&members[3]).key,
-            Expression::ClassPrivateName(_)
+            Expression::PrivateName(_)
         ));
         assert!(matches!(&members[4], ClassElement::Accessor(_)));
         assert!(matches!(&members[5], ClassElement::AbstractProperty(_)));
