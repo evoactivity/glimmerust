@@ -2,6 +2,7 @@
 
 mod bindings;
 pub mod handlebars;
+pub mod html;
 mod scan;
 pub mod source;
 
