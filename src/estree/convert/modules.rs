@@ -462,7 +462,10 @@ impl Converter<'_> {
     }
 
     /// The declaration after `export`.
-    fn convert_declaration_clause(&self, declaration: &AnyJsDeclarationClause) -> Declaration {
+    pub(super) fn convert_declaration_clause(
+        &self,
+        declaration: &AnyJsDeclarationClause,
+    ) -> Declaration {
         match declaration {
             AnyJsDeclarationClause::JsVariableDeclarationClause(clause) => {
                 self.convert_required(clause.declaration(), clause.syntax(), 0, |declaration| {
