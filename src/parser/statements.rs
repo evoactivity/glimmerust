@@ -125,6 +125,7 @@ impl<'s> Parser<'s> {
                 )?;
                 self.block_statement(hbs::BlockStatement {
                     decorator: false,
+                    raw: false,
                     path: partial.name,
                     params: partial.params,
                     hash: partial.hash,
@@ -228,6 +229,7 @@ impl<'s> Parser<'s> {
         };
 
         let node = BlockStatement {
+            raw: block.raw,
             path,
             params,
             hash,

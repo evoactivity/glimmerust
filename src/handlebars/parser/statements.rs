@@ -192,6 +192,7 @@ impl Parser<'_> {
         let loc = self.span_from(open.span.start);
         Ok(Statement::Block(BlockStatement {
             decorator: false,
+            raw: true,
             path,
             params,
             hash,

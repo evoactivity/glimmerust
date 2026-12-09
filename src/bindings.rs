@@ -3,6 +3,8 @@
 use js_sys::{Array, JsString, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
+use crate::parser::{preprocess, Mode, PreprocessOptions};
+use crate::transfer::{encode_error, encode_template};
 use crate::{find_repairs, scan_content};
 
 #[wasm_bindgen]
@@ -80,6 +82,38 @@ pub fn find_repairs_js(template: &JsString) -> Result<Array, JsValue> {
         result.push(&item);
     }
     Ok(result)
+}
+
+/// Parses a template into the format that `js/parse.js` reads, which is
+/// JSON of `[0, template]`, or `[1, error]` when parsing fails. See
+/// [crate::transfer] for the format.
+///
+/// `options` is `{ mode, moduleName, locals, ignoreStandalone, recover }`.
+#[wasm_bindgen(js_name = parseTemplate)]
+pub fn parse_template(source: &JsString, options: &JsValue) -> Result<String, JsValue> {
+    let source = String::from(source);
+    let get = |key: &str| Reflect::get(options, &key.into());
+    let mut preprocess_options = PreprocessOptions {
+        mode: match get("mode")?.as_string().as_deref() {
+            Some("codemod") => Mode::Codemod,
+            _ => Mode::Precompile,
+        },
+        module_name: get("moduleName")?.as_string(),
+        recover: get("recover")?.is_truthy(),
+        ..Default::default()
+    };
+    preprocess_options.parse_options.ignore_standalone = get("ignoreStandalone")?.is_truthy();
+    let locals = get("locals")?;
+    if Array::is_array(&locals) {
+        preprocess_options.locals = Array::from(&locals)
+            .iter()
+            .filter_map(|local| local.as_string())
+            .collect();
+    }
+    Ok(match preprocess(&source, &preprocess_options) {
+        Ok(template) => format!("[0,{}]", encode_template(&template, &source)),
+        Err(error) => format!("[1,{}]", encode_error(&error, &source)),
+    })
 }
 
 fn byte_to_utf16(source: &str, byte: usize) -> usize {

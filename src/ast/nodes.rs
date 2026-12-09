@@ -66,6 +66,9 @@ pub struct MustacheStatement {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BlockStatement {
+    /// A raw block, `{{{{raw}}}}...{{{{/raw}}}}`. Upstream gives its strip
+    /// flags as empty objects.
+    pub raw: bool,
     /// A path or a sub-expression.
     pub path: Expression,
     pub params: Vec<Expression>,

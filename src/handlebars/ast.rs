@@ -57,6 +57,8 @@ pub struct MustacheStatement {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BlockStatement {
     pub decorator: bool,
+    /// A raw block, `{{{{raw}}}}...{{{{/raw}}}}`.
+    pub raw: bool,
     pub path: Expression,
     pub params: Vec<Expression>,
     pub hash: Option<Hash>,

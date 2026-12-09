@@ -1,0 +1,62 @@
+// `preprocess`, which parses a template into ASTv1 nodes with the Rust
+// parser. This is in upstream's parser/tokenizer-event-handlers.ts.
+
+// Stage 7 of the port replaces these with glimmerust's own.
+import { print, traverse, Walker } from "@glimmer/syntax";
+
+import { Source } from "../source/source.js";
+import publicBuilder from "../v1/public-builders.js";
+import { parseTemplate } from "../wasm.js";
+import { Decoder } from "./decode.js";
+
+const syntax = {
+  parse: preprocess,
+  builders: publicBuilder,
+  print,
+  traverse,
+  Walker,
+};
+
+/**
+ * Parses a template. With `recover: true`, a template with errors still
+ * gives a tree, and the errors are in its `errors` array.
+ */
+export function preprocess(input, options = {}) {
+  let mode = options.mode || "precompile";
+
+  let source;
+  if (typeof input === "string") {
+    source = new Source(input, options.meta?.moduleName);
+  } else if (input instanceof Source) {
+    source = input;
+  } else {
+    throw new TypeError(
+      "glimmerust's preprocess takes a string or a Source. A Handlebars tree is not supported.",
+    );
+  }
+
+  const [failed, data] = JSON.parse(
+    parseTemplate(source.source, {
+      mode,
+      moduleName: source.module,
+      locals: options.locals ?? [],
+      ignoreStandalone: options.parseOptions?.ignoreStandalone ?? false,
+      recover: options.recover ?? false,
+    }),
+  );
+  const decoder = new Decoder(source);
+  if (failed) {
+    throw decoder.error(data);
+  }
+  let template = decoder.template(data);
+
+  if (options.plugins?.ast) {
+    for (const transform of options.plugins.ast) {
+      let env = Object.assign({}, options, { syntax }, { plugins: undefined });
+      let pluginResult = transform(env);
+      traverse(template, pluginResult.visitor);
+    }
+  }
+
+  return template;
+}

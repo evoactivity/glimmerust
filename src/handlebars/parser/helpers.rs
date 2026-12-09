@@ -200,6 +200,7 @@ pub(super) fn prepare_block(
 
     BlockStatement {
         decorator,
+        raw: false,
         path: open.path,
         params: open.params,
         hash: open.hash,

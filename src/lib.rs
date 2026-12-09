@@ -7,5 +7,6 @@ pub mod html;
 pub mod parser;
 mod scan;
 pub mod source;
+pub mod transfer;
 
 pub use scan::{find_repairs, scan_content, Repair, ScanError, ScanErrorKind, PLACEHOLDER};
