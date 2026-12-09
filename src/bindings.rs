@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use js_sys::{Array, JsString, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
+use crate::gjs::{find_template_tags, FileKind, FileOffsets, JsSyntaxError, TagKind};
 use crate::parser::{preprocess, Mode, PreprocessOptions};
 use crate::transfer::encode_result;
 use crate::{find_repairs, scan_content};
@@ -84,6 +85,81 @@ pub fn find_repairs_js(template: &JsString) -> Result<Array, JsValue> {
         result.push(&item);
     }
     Ok(result)
+}
+
+/// Finds the `<template>` tags of a gjs or gts file with one parse of its
+/// JavaScript, and never throws on syntax errors.
+///
+/// Returns `{ templates, errors }`. Each of `templates` has the shape of an
+/// item of content-tag's `Preprocessor.parse` result. Tags with no closing
+/// tag are left out, and Biome's error about them is in `errors`, with the
+/// file's other syntax errors, as `{ message, start, end }` in UTF-16 code
+/// units. `filename` decides between JavaScript and TypeScript, as
+/// [FileKind::for_filename] says.
+#[wasm_bindgen(js_name = findTemplateTags)]
+pub fn find_template_tags_js(source: &JsString, filename: &str) -> Result<Object, JsValue> {
+    let source = String::from(source);
+    let (tags, errors) = find_template_tags(&source, FileKind::for_filename(filename));
+    let offsets = FileOffsets::new(&source);
+    let templates = Array::new();
+    for tag in tags.iter().filter(|tag| tag.closed) {
+        let item = Object::new();
+        let kind = match tag.kind {
+            TagKind::Expression => "expression",
+            TagKind::ClassMember => "class-member",
+        };
+        Reflect::set(&item, &"type".into(), &kind.into())?;
+        Reflect::set(&item, &"tagName".into(), &"template".into())?;
+        let contents = &source[tag.content_start..tag.content_end];
+        Reflect::set(&item, &"contents".into(), &contents.into())?;
+        let ranges = [
+            ("range", tag.start, tag.end),
+            ("startRange", tag.start, tag.content_start),
+            ("contentRange", tag.content_start, tag.content_end),
+            ("endRange", tag.content_end, tag.end),
+        ];
+        for (key, start, end) in ranges {
+            Reflect::set(
+                &item,
+                &key.into(),
+                make_range(&offsets, start, end)?.as_ref(),
+            )?;
+        }
+        templates.push(&item);
+    }
+    let result = Object::new();
+    Reflect::set(&result, &"templates".into(), &templates)?;
+    let error_list = Array::new();
+    for error in &errors {
+        error_list.push(make_syntax_error(&offsets, error)?.as_ref());
+    }
+    Reflect::set(&result, &"errors".into(), &error_list)?;
+    Ok(result)
+}
+
+/// A range as content-tag gives it, in bytes, characters and UTF-16 units.
+fn make_range(offsets: &FileOffsets, start: usize, end: usize) -> Result<Object, JsValue> {
+    let range = Object::new();
+    let values = [
+        ("startByte", start as u32),
+        ("endByte", end as u32),
+        ("startChar", offsets.chars(start)),
+        ("endChar", offsets.chars(end)),
+        ("startUtf16Codepoint", offsets.utf16(start)),
+        ("endUtf16Codepoint", offsets.utf16(end)),
+    ];
+    for (key, value) in values {
+        Reflect::set(&range, &key.into(), &value.into())?;
+    }
+    Ok(range)
+}
+
+fn make_syntax_error(offsets: &FileOffsets, error: &JsSyntaxError) -> Result<Object, JsValue> {
+    let item = Object::new();
+    Reflect::set(&item, &"message".into(), &error.message.as_str().into())?;
+    Reflect::set(&item, &"start".into(), &offsets.utf16(error.start).into())?;
+    Reflect::set(&item, &"end".into(), &offsets.utf16(error.end).into())?;
+    Ok(item)
 }
 
 thread_local! {

@@ -2,6 +2,7 @@
 
 pub mod ast;
 mod bindings;
+pub mod gjs;
 pub mod handlebars;
 pub mod html;
 pub mod parser;

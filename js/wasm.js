@@ -5,7 +5,7 @@ const require = createRequire(import.meta.url);
 
 const wasm = require("../pkg/node/glimmerust.cjs");
 
-export const { parseTemplate, freeTransferBuffer } = wasm;
+export const { parseTemplate, freeTransferBuffer, findTemplateTags } = wasm;
 
 // The `WebAssembly.Memory` object stays the same, but its `buffer` is
 // replaced when the memory grows, so read `buffer` after each parse.

@@ -17,6 +17,13 @@ codegen-units = 1
 [dependencies]
 wasm-bindgen = "0.2.95"
 js-sys = "0.3.64"
+# The Biome fork with Glimmer `<template>` tags (branch `glimmer-template`),
+# which parses the JavaScript and TypeScript of gjs and gts files. These are
+# local paths for now; see scratch/port-notes.md.
+biome_js_parser = { path = "../biome/crates/biome_js_parser" }
+biome_js_syntax = { path = "../biome/crates/biome_js_syntax" }
+biome_languages = { path = "../biome/crates/biome_languages" }
+biome_rowan = { path = "../biome/crates/biome_rowan" }
 
 [workspace]
 members = ["tasks/codegen"]
