@@ -1,5 +1,6 @@
 //! Literals, which ESTree gives as `Literal` nodes that differ in `value`.
 
+use super::{Expression, TsTypeParameterInstantiation};
 use crate::estree::values::{Span, Text};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -63,5 +64,42 @@ pub struct RegExpValue {
 pub struct BigIntLiteral {
     pub raw: Text,
     pub bigint: Text,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TemplateLiteral {
+    pub quasis: Vec<TemplateElement>,
+    pub expressions: Vec<Expression>,
+    pub span: Span,
+}
+
+/// The text of a template literal between its expressions. In JavaScript
+/// files its span is the text. In TypeScript files it also takes in the
+/// `` ` ``, `${` and `}` around the text, as typescript-estree gives it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TemplateElement {
+    pub value: TemplateElementValue,
+    pub tail: bool,
+    pub span: Span,
+}
+
+/// `raw` is the text with line endings made `\n`. `cooked` also has its
+/// escapes decoded, and is `None` when an escape is not valid, which only a
+/// tagged template allows.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(any(), transfer(no_type))]
+pub struct TemplateElementValue {
+    pub raw: Text,
+    pub cooked: Option<Text>,
+}
+
+/// A template with a tag, such as `` html`<p></p>` ``.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TaggedTemplateExpression {
+    pub tag: Expression,
+    #[cfg_attr(any(), transfer(ts))]
+    pub type_arguments: Option<TsTypeParameterInstantiation>,
+    pub quasi: TemplateLiteral,
     pub span: Span,
 }

@@ -103,7 +103,6 @@ impl Converter<'_> {
 
     /// The `FunctionExpression` value of a method, getter, setter or
     /// constructor, or `TSEmptyBodyFunctionExpression` when it has no body.
-    #[expect(dead_code, reason = "the classes and expressions families call it")]
     pub(super) fn convert_method_function(&self, parts: MethodParts) -> Expression {
         Expression::Unconverted(self.unconverted(&parts.member))
     }

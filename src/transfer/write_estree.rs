@@ -135,16 +135,116 @@ pub(super) fn write_expression(writer: &mut Writer, node: &Expression) {
             writer.write_u8(7);
             write_glimmer_template(writer, value);
         }
-        Expression::Recovered(value) => {
+        Expression::Member(value) => {
             writer.write_u8(8);
+            write_member_expression(writer, value);
+        }
+        Expression::Call(value) => {
+            writer.write_u8(9);
+            write_call_expression(writer, value);
+        }
+        Expression::New(value) => {
+            writer.write_u8(10);
+            write_new_expression(writer, value);
+        }
+        Expression::Chain(value) => {
+            writer.write_u8(11);
+            write_chain_expression(writer, value);
+        }
+        Expression::ChainNonNull(value) => {
+            writer.write_u8(12);
+            write_chain_non_null_expression(writer, value);
+        }
+        Expression::Parenthesized(value) => {
+            writer.write_u8(13);
+            write_parenthesized_expression(writer, value);
+        }
+        Expression::This(value) => {
+            writer.write_u8(14);
+            write_this_expression(writer, value);
+        }
+        Expression::Super(value) => {
+            writer.write_u8(15);
+            write_super(writer, value);
+        }
+        Expression::Array(value) => {
+            writer.write_u8(16);
+            write_array_expression(writer, value);
+        }
+        Expression::Object(value) => {
+            writer.write_u8(17);
+            write_object_expression(writer, value);
+        }
+        Expression::Spread(value) => {
+            writer.write_u8(18);
+            write_spread_element(writer, value);
+        }
+        Expression::Await(value) => {
+            writer.write_u8(19);
+            write_await_expression(writer, value);
+        }
+        Expression::Binary(value) => {
+            writer.write_u8(20);
+            write_binary_expression(writer, value);
+        }
+        Expression::Logical(value) => {
+            writer.write_u8(21);
+            write_logical_expression(writer, value);
+        }
+        Expression::Unary(value) => {
+            writer.write_u8(22);
+            write_unary_expression(writer, value);
+        }
+        Expression::Update(value) => {
+            writer.write_u8(23);
+            write_update_expression(writer, value);
+        }
+        Expression::Assignment(value) => {
+            writer.write_u8(24);
+            write_assignment_expression(writer, value);
+        }
+        Expression::Conditional(value) => {
+            writer.write_u8(25);
+            write_conditional_expression(writer, value);
+        }
+        Expression::Sequence(value) => {
+            writer.write_u8(26);
+            write_sequence_expression(writer, value);
+        }
+        Expression::Yield(value) => {
+            writer.write_u8(27);
+            write_yield_expression(writer, value);
+        }
+        Expression::Import(value) => {
+            writer.write_u8(28);
+            write_import_expression(writer, value);
+        }
+        Expression::MetaProperty(value) => {
+            writer.write_u8(29);
+            write_meta_property(writer, value);
+        }
+        Expression::PrivateName(value) => {
+            writer.write_u8(30);
+            write_private_name(writer, value);
+        }
+        Expression::TemplateLiteral(value) => {
+            writer.write_u8(31);
+            write_template_literal(writer, value);
+        }
+        Expression::TaggedTemplate(value) => {
+            writer.write_u8(32);
+            write_tagged_template_expression(writer, value);
+        }
+        Expression::Recovered(value) => {
+            writer.write_u8(33);
             write_recovered_identifier(writer, value);
         }
         Expression::RecoveredSequence(value) => {
-            writer.write_u8(9);
+            writer.write_u8(34);
             write_recovered_sequence(writer, value);
         }
         Expression::Unconverted(value) => {
-            writer.write_u8(10);
+            writer.write_u8(35);
             write_unconverted(writer, value);
         }
     }
@@ -152,15 +252,222 @@ pub(super) fn write_expression(writer: &mut Writer, node: &Expression) {
 
 pub(super) fn write_object_member(writer: &mut Writer, node: &ObjectMember) {
     match node {
-        ObjectMember::Recovered(value) => {
+        ObjectMember::Property(value) => {
             writer.write_u8(0);
+            write_property(writer, value);
+        }
+        ObjectMember::Spread(value) => {
+            writer.write_u8(1);
+            write_spread_element(writer, value);
+        }
+        ObjectMember::Recovered(value) => {
+            writer.write_u8(2);
             write_recovered_spread(writer, value);
         }
         ObjectMember::Unconverted(value) => {
-            writer.write_u8(1);
+            writer.write_u8(3);
             write_unconverted(writer, value);
         }
     }
+}
+
+pub(super) fn write_member_expression(writer: &mut Writer, node: &MemberExpression) {
+    write_expression(writer, &node.object);
+    write_expression(writer, &node.property);
+    writer.write_bool(node.optional);
+    writer.write_bool(node.computed);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_call_expression(writer: &mut Writer, node: &CallExpression) {
+    write_expression(writer, &node.callee);
+    match &node.type_arguments {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_parameter_instantiation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_length(node.arguments.len());
+    for item in &node.arguments {
+        write_expression(writer, item);
+    }
+    writer.write_bool(node.optional);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_new_expression(writer: &mut Writer, node: &NewExpression) {
+    write_expression(writer, &node.callee);
+    match &node.type_arguments {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_parameter_instantiation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_length(node.arguments.len());
+    for item in &node.arguments {
+        write_expression(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_chain_expression(writer: &mut Writer, node: &ChainExpression) {
+    write_expression(writer, &node.expression);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_chain_non_null_expression(writer: &mut Writer, node: &ChainNonNullExpression) {
+    write_expression(writer, &node.expression);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_parenthesized_expression(writer: &mut Writer, node: &ParenthesizedExpression) {
+    write_expression(writer, &node.expression);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_this_expression(writer: &mut Writer, node: &ThisExpression) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_super(writer: &mut Writer, node: &Super) {
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_array_expression(writer: &mut Writer, node: &ArrayExpression) {
+    writer.write_length(node.elements.len());
+    for item in &node.elements {
+        match item {
+            Some(value) => {
+                writer.write_u8(1);
+                write_expression(writer, value);
+            }
+            None => writer.write_u8(0),
+        }
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_object_expression(writer: &mut Writer, node: &ObjectExpression) {
+    writer.write_length(node.properties.len());
+    for item in &node.properties {
+        write_object_member(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_property(writer: &mut Writer, node: &Property) {
+    writer.write_text(&node.kind);
+    write_expression(writer, &node.key);
+    write_expression(writer, &node.value);
+    writer.write_bool(node.method);
+    writer.write_bool(node.shorthand);
+    writer.write_bool(node.computed);
+    writer.write_bool(node.optional);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_spread_element(writer: &mut Writer, node: &SpreadElement) {
+    write_expression(writer, &node.argument);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_await_expression(writer: &mut Writer, node: &AwaitExpression) {
+    write_expression(writer, &node.argument);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_binary_expression(writer: &mut Writer, node: &BinaryExpression) {
+    write_expression(writer, &node.left);
+    writer.write_text(&node.operator);
+    write_expression(writer, &node.right);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_logical_expression(writer: &mut Writer, node: &LogicalExpression) {
+    write_expression(writer, &node.left);
+    writer.write_text(&node.operator);
+    write_expression(writer, &node.right);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_unary_expression(writer: &mut Writer, node: &UnaryExpression) {
+    writer.write_text(&node.operator);
+    write_expression(writer, &node.argument);
+    writer.write_bool(node.prefix);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_update_expression(writer: &mut Writer, node: &UpdateExpression) {
+    writer.write_text(&node.operator);
+    writer.write_bool(node.prefix);
+    write_assignment_target(writer, &node.argument);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_assignment_expression(writer: &mut Writer, node: &AssignmentExpression) {
+    writer.write_text(&node.operator);
+    write_assignment_target(writer, &node.left);
+    write_expression(writer, &node.right);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_conditional_expression(writer: &mut Writer, node: &ConditionalExpression) {
+    write_expression(writer, &node.test);
+    write_expression(writer, &node.consequent);
+    write_expression(writer, &node.alternate);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_sequence_expression(writer: &mut Writer, node: &SequenceExpression) {
+    writer.write_length(node.expressions.len());
+    for item in &node.expressions {
+        write_expression(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_yield_expression(writer: &mut Writer, node: &YieldExpression) {
+    writer.write_bool(node.delegate);
+    match &node.argument {
+        Some(value) => {
+            writer.write_u8(1);
+            write_expression(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_import_expression(writer: &mut Writer, node: &ImportExpression) {
+    write_expression(writer, &node.source);
+    match &node.options {
+        Some(value) => {
+            writer.write_u8(1);
+            write_expression(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    match &node.phase {
+        Some(value) => {
+            writer.write_u8(1);
+            writer.write_text(value);
+        }
+        None => writer.write_u8(0),
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_meta_property(writer: &mut Writer, node: &MetaProperty) {
+    write_expression(writer, &node.meta);
+    write_expression(writer, &node.property);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_private_name(writer: &mut Writer, node: &PrivateName) {
+    writer.write_text(&node.name);
+    writer.write_file_span(&node.span);
 }
 
 pub(super) fn write_glimmer_template(writer: &mut Writer, node: &GlimmerTemplate) {
@@ -642,6 +949,51 @@ pub(super) fn write_reg_exp_value(writer: &mut Writer, node: &RegExpValue) {
 pub(super) fn write_big_int_literal(writer: &mut Writer, node: &BigIntLiteral) {
     writer.write_text(&node.raw);
     writer.write_text(&node.bigint);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_template_literal(writer: &mut Writer, node: &TemplateLiteral) {
+    writer.write_length(node.quasis.len());
+    for item in &node.quasis {
+        write_template_element(writer, item);
+    }
+    writer.write_length(node.expressions.len());
+    for item in &node.expressions {
+        write_expression(writer, item);
+    }
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_template_element(writer: &mut Writer, node: &TemplateElement) {
+    write_template_element_value(writer, &node.value);
+    writer.write_bool(node.tail);
+    writer.write_file_span(&node.span);
+}
+
+pub(super) fn write_template_element_value(writer: &mut Writer, node: &TemplateElementValue) {
+    writer.write_text(&node.raw);
+    match &node.cooked {
+        Some(value) => {
+            writer.write_u8(1);
+            writer.write_text(value);
+        }
+        None => writer.write_u8(0),
+    }
+}
+
+pub(super) fn write_tagged_template_expression(
+    writer: &mut Writer,
+    node: &TaggedTemplateExpression,
+) {
+    write_expression(writer, &node.tag);
+    match &node.type_arguments {
+        Some(value) => {
+            writer.write_u8(1);
+            write_ts_type_parameter_instantiation(writer, value);
+        }
+        None => writer.write_u8(0),
+    }
+    write_template_literal(writer, &node.quasi);
     writer.write_file_span(&node.span);
 }
 
