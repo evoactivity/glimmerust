@@ -6,6 +6,7 @@
 
 mod expressions;
 mod helpers;
+mod open_blocks;
 mod recovery;
 mod statements;
 
@@ -13,9 +14,10 @@ use std::collections::VecDeque;
 
 use crate::source::Span;
 
-use super::ast::{Expression, Program};
-use super::error::{line_number, Error, ErrorKind};
+use super::ast::Program;
+use super::error::{Error, ErrorKind};
 use super::lexer::{Lexer, Token, TokenKind};
+use open_blocks::OpenBlocks;
 
 use TokenKind as T;
 
@@ -78,7 +80,7 @@ pub(crate) struct Parser<'a> {
     recover: bool,
     pub(crate) errors: Vec<Error>,
     /// The paths of the blocks whose closing tags have not been read yet.
-    open_blocks: Vec<Expression>,
+    open_blocks: OpenBlocks,
     /// Whether the end of the template was reported inside a block.
     reported_end: bool,
 }
@@ -93,7 +95,7 @@ impl<'a> Parser<'a> {
             started: false,
             recover,
             errors: Vec::new(),
-            open_blocks: Vec::new(),
+            open_blocks: OpenBlocks::new(recover),
             reported_end: false,
         }
     }
@@ -145,7 +147,7 @@ impl<'a> Parser<'a> {
             Err(error) => return error,
         };
         let line = if self.started {
-            line_number(self.source, self.last_end)
+            self.lexer.lines().line_number(self.last_end)
         } else {
             1
         };

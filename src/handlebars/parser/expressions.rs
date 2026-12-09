@@ -66,7 +66,13 @@ impl Parser<'_> {
                 let segments = self.path_segments()?;
                 self.check_path_follower()?;
 
-                prepare_path(false, None, segments, self.span_from(start), self.source)
+                prepare_path(
+                    false,
+                    None,
+                    segments,
+                    self.span_from(start),
+                    self.lexer.lines(),
+                )
             }
             // dataName : DATA pathSegments
             T::Data => {
@@ -77,7 +83,13 @@ impl Parser<'_> {
                 let segments = self.path_segments()?;
                 self.check_path_follower()?;
 
-                prepare_path(true, None, segments, self.span_from(start), self.source)
+                prepare_path(
+                    true,
+                    None,
+                    segments,
+                    self.span_from(start),
+                    self.lexer.lines(),
+                )
             }
             T::String => {
                 let token = self.bump()?;
@@ -131,7 +143,7 @@ impl Parser<'_> {
             Some(head),
             segments,
             self.span_from(start),
-            self.source,
+            self.lexer.lines(),
         )
     }
 

@@ -3,7 +3,7 @@
 
 use super::Result;
 use crate::handlebars::ast::*;
-use crate::handlebars::error::{Error, ErrorKind};
+use crate::handlebars::error::{Error, ErrorKind, JisonLines};
 use crate::source::Span;
 
 /// What an opening tag holds, such as `{{#foo bar as |baz|}}`.
@@ -74,7 +74,7 @@ pub(super) fn strip_comment(comment: &str) -> String {
 
 /// Checks that a block is closed with the name it was opened with. The
 /// `original` values are compared the way JavaScript's `!==` does.
-pub(super) fn validate_close(open: &Expression, close: Original, source: &str) -> Result<()> {
+pub(super) fn validate_close(open: &Expression, close: Original, lines: &JisonLines) -> Result<()> {
     let open_original = open.original();
     if open_original == close {
         return Ok(());
@@ -83,7 +83,7 @@ pub(super) fn validate_close(open: &Expression, close: Original, source: &str) -
         ErrorKind::MismatchedClose,
         format!("{open_original} doesn't match {close}"),
         open.loc(),
-        source,
+        lines,
     ))
 }
 
@@ -92,7 +92,7 @@ pub(super) fn prepare_path(
     sexpr: Option<Expression>,
     segments: Vec<Segment>,
     loc: Span,
-    source: &str,
+    lines: &JisonLines,
 ) -> Result<Expression> {
     let mut original = if data {
         "@".to_owned()
@@ -119,7 +119,7 @@ pub(super) fn prepare_path(
                     ErrorKind::InvalidPath,
                     format!("Invalid path: {original}"),
                     loc,
-                    source,
+                    lines,
                 ));
             } else if segment.part == ".." {
                 depth += 1;

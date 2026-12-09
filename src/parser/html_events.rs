@@ -331,13 +331,7 @@ impl Builder<'_> {
     /// stops at the block or template the end tag is in. Only recovery
     /// does this, after reporting the end tag that did not match.
     fn close_elements_until(&mut self, name: &str) -> bool {
-        let matching = self
-            .element_stack
-            .iter()
-            .rev()
-            .take_while(|parent| matches!(parent, Parent::Element(_)))
-            .position(|parent| matches!(parent, Parent::Element(element) if element.path.original() == name));
-        let Some(inner) = matching else {
+        let Some(inner) = self.element_stack.elements_above(name) else {
             return false;
         };
         for index in 0..inner {

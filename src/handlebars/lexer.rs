@@ -5,7 +5,8 @@
 
 use crate::source::Span;
 
-use super::error::{line_number, show_position, Error};
+use super::error::{show_position, Error, JisonLines};
+use super::repeated_text::RepeatedText;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TokenKind {
@@ -127,7 +128,12 @@ pub(crate) struct Lexer<'a> {
     /// Whether `[foo]` is a segment of a path (`true`) or an array literal.
     square_is_segment: bool,
     /// Text that Jison shows twice before an offset in error messages.
-    repeated_text: Vec<(usize, String)>,
+    repeated_text: RepeatedText,
+    /// The offset of the first `\0` at or after `position`, or the end of
+    /// the source when there is none. Keeping it saves searching the rest of
+    /// the source for each content token.
+    next_nul: usize,
+    lines: JisonLines<'a>,
 }
 
 impl<'a> Lexer<'a> {
@@ -137,8 +143,15 @@ impl<'a> Lexer<'a> {
             position: 0,
             states: vec![State::Initial],
             square_is_segment,
-            repeated_text: Vec::new(),
+            repeated_text: RepeatedText::default(),
+            next_nul: find_nul(source, 0),
+            lines: JisonLines::new(source),
         }
+    }
+
+    /// Lines and columns of the source, for error messages.
+    pub(crate) fn lines(&self) -> &JisonLines<'a> {
+        &self.lines
     }
 
     /// Where the next token starts, unless whitespace is skipped first.
@@ -148,6 +161,15 @@ impl<'a> Lexer<'a> {
 
     /// Continues reading at `offset`, outside any mustache.
     pub(crate) fn restart_at(&mut self, offset: usize) {
+        // `next_nul` stays right when moving forward. Moving back, only the
+        // text passed over again can hold a nearer `\0`.
+        if let Some(index) = self
+            .source
+            .get(offset..self.position)
+            .and_then(|text| text.find('\0'))
+        {
+            self.next_nul = offset + index;
+        }
         self.position = offset;
         self.states = vec![State::Initial];
     }
@@ -217,7 +239,7 @@ impl<'a> Lexer<'a> {
         Error::lexical(
             format!(
                 "Lexical error on line {}. Unrecognized text.\n{}",
-                line_number(self.source, self.position),
+                self.lines.line_number(self.position),
                 self.show_position(span)
             ),
             span,
@@ -226,24 +248,31 @@ impl<'a> Lexer<'a> {
 
     /// The text around a token, as Jison's `showPosition` shows it.
     pub(crate) fn show_position(&self, token: Span) -> String {
+        // Only the last 20 UTF-16 code units of the past text are shown, and
+        // whether there are more. Starting 21 characters back keeps both the
+        // same without copying the whole source before the token.
+        let window_start = self.source[..token.start]
+            .char_indices()
+            .rev()
+            .nth(PAST_CHARACTERS_KEPT - 1)
+            .map_or(0, |(index, _)| index);
         let mut past = String::new();
-        let mut copied = 0;
-        for (offset, text) in self
-            .repeated_text
-            .iter()
-            .filter(|(offset, _)| *offset <= token.start)
-        {
-            past.push_str(&self.source[copied..*offset]);
-            past.push_str(text);
-            copied = *offset;
+        let mut copied = window_start;
+        for (offset, length) in self.repeated_text.between(window_start, token.start) {
+            past.push_str(&self.source[copied..offset]);
+            past.push_str(&self.source[offset..offset + length]);
+            copied = offset;
         }
         past.push_str(&self.source[copied..token.start]);
         show_position(&past, &self.source[token.start..], token.end - token.start)
     }
 
     fn initial(&mut self) -> Option<Option<Token>> {
+        if self.next_nul < self.position {
+            self.next_nul = find_nul(self.source, self.position);
+        }
         let rest = self.rest();
-        let before_nul = &rest[..rest.find('\0').unwrap_or(rest.len())];
+        let before_nul = &self.source[self.position..self.next_nul];
         let start = self.position;
 
         // [^\x00]*?/("{{")
@@ -546,8 +575,7 @@ impl<'a> Lexer<'a> {
             // The whole comment is read again in the `com` state. Jison's
             // `unput` leaves all but the last character of the opening in
             // the text it shows in error messages.
-            self.repeated_text
-                .push((self.position, rest[..after_strip + 2].to_owned()));
+            self.repeated_text.push(self.position, after_strip + 2);
             self.pop_state();
             self.begin(State::Com);
             return Some(None);
@@ -578,6 +606,16 @@ pub(crate) fn is_js_whitespace(character: char) -> bool {
                 | '\u{3000}'
                 | '\u{feff}'
     )
+}
+
+/// One more character than the 20 UTF-16 code units of past text that
+/// error messages show, so that the `...` before them is kept.
+const PAST_CHARACTERS_KEPT: usize = 21;
+
+fn find_nul(source: &str, from: usize) -> usize {
+    source[from..]
+        .find('\0')
+        .map_or(source.len(), |index| from + index)
 }
 
 fn whitespace_length(text: &str) -> usize {

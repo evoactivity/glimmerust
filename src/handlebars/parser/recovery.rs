@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 
 use super::{Parser, Result, STATEMENT_STARTS, T};
 use crate::handlebars::ast::*;
-use crate::handlebars::error::{Error, ErrorKind};
+use crate::handlebars::error::{Error, ErrorKind, JisonLines};
 use crate::handlebars::lexer::{Lexer, Token};
 use crate::source::Span;
 
@@ -152,10 +152,7 @@ impl<'a> Parser<'a> {
                 return Some(self.invalid(start, unexpected.unwrap_or(error)));
             }
         };
-        let closes_an_open_block = self
-            .open_blocks
-            .iter()
-            .any(|open| open.original() == path.original());
+        let closes_an_open_block = self.open_blocks.contains_original(path.original());
         if closes_an_open_block {
             self.rewind(saved);
             return None;
@@ -164,7 +161,7 @@ impl<'a> Parser<'a> {
         // closing tag, and fails because the names differ.
         let error = match (unexpected, self.open_blocks.last()) {
             (Some(error), _) => error,
-            (None, Some(open)) => mismatch(open, &path, self.source),
+            (None, Some(open)) => mismatch(open, &path, self.lexer.lines()),
             (None, None) => unreachable!("no block is open, so the error was made"),
         };
         self.errors.push(error);
@@ -186,7 +183,7 @@ impl<'a> Parser<'a> {
                         ErrorKind::Unclosed,
                         format!("{} is not closed", open.original()),
                         open.loc(),
-                        self.source,
+                        self.lexer.lines(),
                     )
                 } else {
                     self.reported_end = true;
@@ -200,7 +197,7 @@ impl<'a> Parser<'a> {
             Ok((path, strip)) if path.original() == open.original() => Close::Matched(strip),
             Ok((path, _)) => {
                 // It closes a block around this one.
-                self.errors.push(mismatch(open, &path, self.source));
+                self.errors.push(mismatch(open, &path, self.lexer.lines()));
                 self.rewind(saved);
                 Close::Missing
             }
@@ -226,12 +223,12 @@ impl<'a> Parser<'a> {
 }
 
 /// The error for a closing tag that does not match its block.
-fn mismatch(open: &Expression, close: &Expression, source: &str) -> Error {
+fn mismatch(open: &Expression, close: &Expression, lines: &JisonLines) -> Error {
     Error::exception(
         ErrorKind::MismatchedClose,
         format!("{} doesn't match {}", open.original(), close.original()),
         open.loc(),
-        source,
+        lines,
     )
 }
 

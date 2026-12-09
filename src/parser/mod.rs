@@ -5,6 +5,7 @@
 mod attributes;
 mod block_params;
 mod builder;
+mod element_stack;
 mod error;
 mod expressions;
 mod html_events;
@@ -62,6 +63,7 @@ pub fn preprocess(input: &str, options: &PreprocessOptions) -> Result<Template, 
     };
     let mut builder = builder::Builder::new(&source);
     builder.recover = options.recover;
+    builder.element_stack.index_names = options.recover;
     builder.errors = errors.into_iter().map(ParseError::Handlebars).collect();
     let parser = statements::Parser {
         tokenizer: EventedTokenizer::new(entity_parser, tokenizer_mode),

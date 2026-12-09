@@ -149,7 +149,7 @@ impl Parser<'_> {
         let program = self.program(recovery::Else::NotAllowed)?;
         let close = self.finish_block(&name)?;
         if let Some((Some(close_path), _)) = &close {
-            validate_close(&name, close_path.original(), self.source)?;
+            validate_close(&name, close_path.original(), self.lexer.lines())?;
         }
         Ok(Statement::PartialBlock(PartialBlockStatement {
             name,
@@ -176,7 +176,8 @@ impl Parser<'_> {
         }
         match self.expect(&[T::Content, T::EndRawBlock]) {
             Ok(close) => {
-                let valid = validate_close(&path, Original::String(&close.text), self.source);
+                let valid =
+                    validate_close(&path, Original::String(&close.text), self.lexer.lines());
                 self.record(valid)?;
             }
             // The end of the template, which ends the block. The lexer is
@@ -236,7 +237,7 @@ impl Parser<'_> {
         loc: crate::source::Span,
     ) -> Result<Statement> {
         if let Some((Some(close_path), _)) = close {
-            validate_close(&open.path, close_path.original(), self.source)?;
+            validate_close(&open.path, close_path.original(), self.lexer.lines())?;
         }
         // Only `{{#*` opens a decorator block. Jison gives the other opening
         // tags no `open`, so they never do.

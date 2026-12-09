@@ -6,6 +6,7 @@ use crate::ast::*;
 use crate::html::EventedTokenizer;
 use crate::source::{Position, Source, SourceOffset, SourceSpan};
 
+use super::element_stack::ElementStack;
 use super::error::SyntaxError;
 
 /// An element, block or template whose children are being read.
@@ -77,7 +78,7 @@ pub(super) type Result<T = ()> = std::result::Result<T, super::ParseError>;
 
 pub(super) struct Builder<'s> {
     pub source: &'s Source,
-    pub element_stack: Vec<Parent>,
+    pub element_stack: ElementStack,
     pub current_node: Option<CurrentNode>,
     pub current_attribute: Option<Attribute>,
     pub pending_error: Option<PendingError>,
@@ -92,7 +93,7 @@ impl<'s> Builder<'s> {
     pub(super) fn new(source: &'s Source) -> Self {
         Builder {
             source,
-            element_stack: Vec::new(),
+            element_stack: ElementStack::default(),
             current_node: None,
             current_attribute: None,
             pending_error: None,

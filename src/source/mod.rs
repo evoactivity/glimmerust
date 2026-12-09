@@ -5,6 +5,7 @@
 //! count UTF-16 code units, as in `@glimmer/syntax`, so that a line and column
 //! are the same in Rust and in JavaScript.
 
+mod lines;
 mod location;
 mod offset;
 mod slice;
@@ -12,6 +13,7 @@ mod slice;
 mod source;
 mod span;
 
+pub(crate) use lines::LineIndex;
 pub use location::{InvisibleKind, Location, Position, Span, BROKEN_LOCATION, UNKNOWN_POSITION};
 pub use offset::SourceOffset;
 pub use slice::SourceSlice;

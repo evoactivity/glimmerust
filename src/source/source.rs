@@ -1,4 +1,4 @@
-use super::{Location, Position, SourceOffset, SourceSpan};
+use super::{LineIndex, Location, Position, SourceOffset, SourceSpan};
 
 const UNKNOWN_MODULE: &str = "an unknown module";
 
@@ -7,19 +7,17 @@ const UNKNOWN_MODULE: &str = "an unknown module";
 pub struct Source {
     text: String,
     module: String,
-    /// The byte offset of the character that ends each line, which is a
-    /// `\n`, or a `\r` that no `\n` follows.
-    newline_offsets: Vec<usize>,
+    lines: LineIndex,
 }
 
 impl Source {
     pub fn new(text: impl Into<String>, module: Option<&str>) -> Source {
         let text = text.into();
-        let newline_offsets = line_end_offsets(&text);
+        let lines = LineIndex::new(&text);
         Source {
             text,
             module: module.unwrap_or(UNKNOWN_MODULE).to_owned(),
-            newline_offsets,
+            lines,
         }
     }
 
@@ -58,11 +56,9 @@ impl Source {
         if !self.validate(offset) {
             return None;
         }
-        let line_index = self
-            .newline_offsets
-            .partition_point(|&newline| newline < offset);
-        let line_start = self.line_start(line_index);
-        let column = self.text[line_start..offset].encode_utf16().count();
+        let line_index = self.lines.line_index(offset);
+        let line_start = self.lines.line_start(line_index);
+        let column = self.lines.utf16_offset(offset) - self.lines.utf16_offset(line_start);
         Some(Position {
             line: line_index + 1,
             column,
@@ -75,46 +71,18 @@ impl Source {
     /// This is `charPosFor` in `@glimmer/syntax`.
     pub fn offset_for_position(&self, position: Position) -> Option<usize> {
         let line_index = position.line.checked_sub(1)?;
-        if line_index > self.newline_offsets.len() {
+        if line_index >= self.lines.line_count() {
             return None;
         }
-        let line_start = self.line_start(line_index);
-        let line_end = self
-            .newline_offsets
-            .get(line_index)
-            .copied()
-            .unwrap_or(self.text.len());
-
-        let mut units = 0;
-        for (index, character) in self.text[line_start..line_end].char_indices() {
-            units += character.len_utf16();
-            if units > position.column {
-                return Some(line_start + index);
-            }
+        let line_start = self.lines.line_start(line_index);
+        let line_end = self.lines.line_end(line_index);
+        let target = self
+            .lines
+            .utf16_offset(line_start)
+            .saturating_add(position.column);
+        if target >= self.lines.utf16_offset(line_end) {
+            return Some(line_end);
         }
-        Some(line_end)
+        Some(self.lines.byte_offset(target))
     }
-
-    fn line_start(&self, line_index: usize) -> usize {
-        match line_index {
-            0 => 0,
-            _ => self.newline_offsets[line_index - 1] + 1,
-        }
-    }
-}
-
-/// The byte offsets of the line breaks in `text`. A lone `\r` is a line
-/// break, as it is for the Handlebars parser and the HTML tokenizer. Upstream
-/// `Source` only counts `\n`, which makes its locations disagree with theirs
-/// after a lone `\r`.
-fn line_end_offsets(text: &str) -> Vec<usize> {
-    let bytes = text.as_bytes();
-    bytes
-        .iter()
-        .enumerate()
-        .filter(|&(index, &byte)| {
-            byte == b'\n' || (byte == b'\r' && bytes.get(index + 1) != Some(&b'\n'))
-        })
-        .map(|(index, _)| index)
-        .collect()
 }

@@ -7,6 +7,7 @@ mod ast;
 mod error;
 mod lexer;
 mod parser;
+mod repeated_text;
 mod whitespace;
 
 pub use ast::*;

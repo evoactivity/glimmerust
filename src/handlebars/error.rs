@@ -1,4 +1,7 @@
-use crate::source::Span;
+use std::cell::OnceCell;
+use std::rc::Rc;
+
+use crate::source::{LineIndex, Span};
 
 /// An error from the Handlebars parser. The messages match the ones
 /// `@handlebars/parser` throws.
@@ -39,8 +42,13 @@ impl Error {
 
     /// An error that `@handlebars/parser` throws as an `Exception`, whose
     /// message ends with the line and column of the node.
-    pub(crate) fn exception(kind: ErrorKind, message: String, span: Span, source: &str) -> Error {
-        let (line, column) = jison_position(source, span.start);
+    pub(crate) fn exception(
+        kind: ErrorKind,
+        message: String,
+        span: Span,
+        lines: &JisonLines,
+    ) -> Error {
+        let (line, column) = lines.position(span.start);
         Error {
             kind,
             message: format!("{message} - {line}:{column}"),
@@ -57,37 +65,43 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Jison counts `\r\n`, `\r` and `\n` as line breaks.
-fn line_breaks(text: &str) -> impl Iterator<Item = usize> + '_ {
-    let bytes = text.as_bytes();
-    bytes
-        .iter()
-        .enumerate()
-        .filter_map(move |(index, byte)| match byte {
-            b'\n' if index > 0 && bytes[index - 1] == b'\r' => None,
-            b'\n' | b'\r' => Some(index),
-            _ => None,
-        })
+/// Finds lines and columns as Jison counts them, where `\r\n`, `\r` and
+/// `\n` are line breaks and columns count UTF-16 code units. The line index
+/// is built at the first error, so a template without errors does not pay
+/// for it. Clones share the index.
+#[derive(Clone)]
+pub(crate) struct JisonLines<'a> {
+    text: &'a str,
+    index: Rc<OnceCell<LineIndex>>,
 }
 
-/// The line, counted from 1, after the text before `offset`.
-pub(crate) fn line_number(source: &str, offset: usize) -> usize {
-    line_breaks(&source[..offset]).count() + 1
-}
+impl<'a> JisonLines<'a> {
+    pub(crate) fn new(text: &'a str) -> JisonLines<'a> {
+        JisonLines {
+            text,
+            index: Rc::new(OnceCell::new()),
+        }
+    }
 
-/// The line and column of `offset`, as Jison counts them. Columns count
-/// UTF-16 code units.
-pub(crate) fn jison_position(source: &str, offset: usize) -> (usize, usize) {
-    let before = &source[..offset];
-    let line_start = match line_breaks(before).last() {
-        Some(index) if before[index..].starts_with("\r\n") => index + 2,
-        Some(index) => index + 1,
-        None => 0,
-    };
-    (
-        line_number(source, offset),
-        before[line_start..].encode_utf16().count(),
-    )
+    /// The line, counted from 1, after the text before `offset`.
+    pub(crate) fn line_number(&self, offset: usize) -> usize {
+        self.position(offset).0
+    }
+
+    /// The line and column of `offset`.
+    pub(crate) fn position(&self, offset: usize) -> (usize, usize) {
+        let index = self.index.get_or_init(|| LineIndex::new(self.text));
+        let line_index = index.line_index(offset);
+        // `LineIndex` puts a `\r\n` break at the `\n`, and Jison at the
+        // `\r`, so an offset between the two starts Jison's next line.
+        let bytes = self.text.as_bytes();
+        if offset > 0 && bytes[offset - 1] == b'\r' && bytes.get(offset) == Some(&b'\n') {
+            return (line_index + 2, 0);
+        }
+        let line_start = index.line_start(line_index);
+        let column = index.utf16_offset(offset) - index.utf16_offset(line_start);
+        (line_index + 1, column)
+    }
 }
 
 /// The text around a token and a `^` under its start, as Jison's
@@ -104,7 +118,7 @@ pub(crate) fn show_position(past: &str, upcoming: &str, token_length: usize) -> 
     let past_text = past_text.replace('\n', "");
 
     let mut upcoming_text = first_utf16_units(upcoming, 20).to_owned();
-    if upcoming[..token_length].encode_utf16().count() > 20 {
+    if upcoming[..token_length].encode_utf16().nth(20).is_some() {
         upcoming_text.push_str("...");
     }
     let upcoming_text = upcoming_text.replace('\n', "");
