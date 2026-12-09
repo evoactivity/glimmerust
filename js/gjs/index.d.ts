@@ -105,7 +105,9 @@ export interface TokenPosition extends Position {
  * tab is a `Punctuator` (one per UTF-16 code unit), and a comment is a
  * `Block` whose range starts one character after the comment. A text node
  * that is not only whitespace, or that is an attribute's value, is in the
- * list as the `GlimmerTextNode` itself.
+ * list as the `GlimmerTextNode` itself. The empty value of an attribute
+ * with no value, such as `disabled`, has no source text and is not a token,
+ * so no token is empty.
  */
 export interface Token {
   type:

@@ -66,7 +66,7 @@ pub(super) struct TemplateMarks {
     /// Every comment.
     pub comments: Vec<Span>,
     /// The text nodes that are not only whitespace, and every text node
-    /// that is the whole value of an attribute.
+    /// that is the whole value of an attribute and is not empty.
     pub texts: Vec<Span>,
 }
 
@@ -201,7 +201,13 @@ impl TemplateConverter<'_> {
                     for attribute in &element.attributes {
                         match &attribute.value {
                             ast::AttrValue::Text(text) => {
-                                marks.texts.push(self.file_span(&text.loc))
+                                // The value of an attribute with no value,
+                                // such as `disabled`, is an empty text node
+                                // with no source text, so it is no token.
+                                let span = self.file_span(&text.loc);
+                                if span.start < span.end {
+                                    marks.texts.push(span);
+                                }
                             }
                             ast::AttrValue::Concat(concat) => {
                                 for part in &concat.parts {

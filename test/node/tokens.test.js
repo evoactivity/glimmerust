@@ -171,6 +171,25 @@ describe("parseFile tokens", function () {
     });
   });
 
+  it("gives no token for the empty value of a valueless attribute", function () {
+    for (const filename of ["a.gjs", "a.hbs"]) {
+      const source =
+        filename === "a.hbs"
+          ? '<input disabled class="a" b="">'
+          : '<template><input disabled class="a" b=""></template>';
+      const file = parseFile(source, { filename, tokens: true });
+      const { tokens } = file.program;
+      expect(tokens.filter((token) => token.start === token.end)).to.deep.equal(
+        [],
+      );
+      const texts = tokens.filter((token) => token.type === "GlimmerTextNode");
+      expect(texts.map((token) => token.chars)).to.deep.equal(["a", ""]);
+      const template = file.program.body[0];
+      const disabled = template.body[0].attributes[0];
+      expect(disabled.value).to.include({ type: "GlimmerTextNode", chars: "" });
+    }
+  });
+
   it("never throws on a broken file, and keeps the tokens in order", function () {
     for (const source of [
       "x = <template>{{#if}}<p",
@@ -185,7 +204,7 @@ describe("parseFile tokens", function () {
       let previousStart = 0;
       for (const token of tokens) {
         expect(token.start).to.be.at.least(previousStart);
-        expect(token.end).to.be.at.least(token.start);
+        expect(token.end).to.be.above(token.start);
         expect(token.end).to.be.at.most(source.length);
         previousStart = token.start;
       }

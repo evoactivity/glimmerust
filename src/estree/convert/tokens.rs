@@ -564,6 +564,29 @@ mod tests {
     }
 
     #[test]
+    fn gives_no_token_for_the_empty_value_of_a_valueless_attribute() {
+        use TokenKind::*;
+        let source = "<template><input disabled class=\"a\" b=\"\"></template>";
+        assert_eq!(
+            get_tokens(source, FileKind::Gjs),
+            [
+                (TemplateTag, "<template>"),
+                (TemplatePunctuator, "<"),
+                (TemplateWord, "input"),
+                (TemplateWord, "disabled"),
+                (TemplateWord, "class"),
+                (TemplatePunctuator, "="),
+                (TemplateText, "\"a\""),
+                (TemplateWord, "b"),
+                (TemplatePunctuator, "="),
+                (TemplateText, "\"\""),
+                (TemplatePunctuator, ">"),
+                (TemplateTag, "</template>"),
+            ]
+        );
+    }
+
+    #[test]
     fn orders_attribute_and_body_comments_by_source() {
         let source = "<template><li {{! a }}>{{! b }}</li></template>";
         let tokens = get_tokens(source, FileKind::Gjs);
