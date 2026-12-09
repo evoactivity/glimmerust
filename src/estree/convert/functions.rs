@@ -503,10 +503,15 @@ impl Converter<'_> {
         }
     }
 
-    /// A parameter such as `@d a?: T = 1`. Without a default, the
-    /// decorators, `?` and type annotation go on the pattern, whose span
-    /// becomes the parameter's. With a default, the decorators and `?` go on
-    /// the `AssignmentPattern`, and the type annotation on its `left`.
+    /// A parameter such as `@d a?: T = 1`, with oxc's spans.
+    ///
+    /// Without a default, the decorators, `?` and type annotation go on the
+    /// pattern. Its span ends with the annotation, or with the `?`, and
+    /// starts at the decorators only when there is a `?`.
+    ///
+    /// With a default, the decorators and `?` go on the `AssignmentPattern`,
+    /// which spans the whole parameter, and the type annotation on its
+    /// `left`, whose span then ends with the annotation.
     fn convert_js_formal_parameter(&self, parameter: &JsFormalParameter) -> Pattern {
         let span = self.span(parameter.syntax());
         let decorators = self.convert_decorators(&parameter.decorators());
@@ -514,36 +519,40 @@ impl Converter<'_> {
             self.convert_required(parameter.binding(), parameter.syntax(), 1, |binding| {
                 self.convert_binding_pattern(binding)
             });
-        let question_mark = parameter.question_mark_token();
+        let optional = parameter.question_mark_token().is_some();
         let type_annotation = parameter
             .type_annotation()
             .map(|annotation| Box::new(self.convert_type_annotation(&annotation)));
+        let annotation_end = type_annotation
+            .as_ref()
+            .map(|annotation| annotation.span.end);
+        let pattern_span = get_pattern_span(&pattern).unwrap_or(span);
         let Some(initializer) = parameter.initializer() else {
+            let pattern_span = if optional {
+                Span {
+                    start: span.start,
+                    end: annotation_end.unwrap_or(span.end),
+                }
+            } else {
+                Span {
+                    start: pattern_span.start,
+                    end: annotation_end.unwrap_or(pattern_span.end),
+                }
+            };
             set_parameter_parts(
                 &mut pattern,
                 decorators,
-                question_mark.is_some(),
+                optional,
                 type_annotation,
-                span,
+                pattern_span,
             );
             return pattern;
         };
-        if let Some(pattern_span) = get_pattern_span(&pattern) {
-            let end = type_annotation
-                .as_ref()
-                .map(|annotation| annotation.span.end)
-                .or_else(|| {
-                    question_mark
-                        .as_ref()
-                        .map(|token| self.token_span(token).end)
-                })
-                .unwrap_or(pattern_span.end);
-            let left_span = Span {
-                start: pattern_span.start,
-                end,
-            };
-            set_parameter_parts(&mut pattern, Vec::new(), false, type_annotation, left_span);
-        }
+        let left_span = Span {
+            start: pattern_span.start,
+            end: annotation_end.unwrap_or(pattern_span.end),
+        };
+        set_parameter_parts(&mut pattern, Vec::new(), false, type_annotation, left_span);
         Pattern::Assignment(Box::new(AssignmentPattern {
             decorators,
             left: pattern,
@@ -552,27 +561,35 @@ impl Converter<'_> {
                 initializer.syntax(),
                 1,
             ),
-            optional: question_mark.is_some(),
+            optional,
             type_annotation: None,
             span,
         }))
     }
 
-    /// `...a: T`, whose type annotation goes on the rest element.
+    /// `...a: T`, whose type annotation goes on the rest element. oxc drops
+    /// a rest parameter's decorators and starts it at the `...`.
     fn convert_rest_parameter(&self, parameter: &JsRestParameter) -> Pattern {
         let argument =
             self.convert_required(parameter.binding(), parameter.syntax(), 2, |binding| {
                 self.convert_binding_pattern(binding)
             });
+        let span = self.span(parameter.syntax());
+        let start = parameter
+            .dotdotdot_token()
+            .map_or(span.start, |token| self.token_span(&token).start);
         Pattern::Rest(Box::new(RestElement {
-            decorators: self.convert_decorators(&parameter.decorators()),
+            decorators: Vec::new(),
             argument,
             optional: false,
             type_annotation: parameter
                 .type_annotation()
                 .map(|annotation| Box::new(self.convert_type_annotation(&annotation))),
             value: None,
-            span: self.span(parameter.syntax()),
+            span: Span {
+                start,
+                end: span.end,
+            },
         }))
     }
 
@@ -976,7 +993,7 @@ mod tests {
 
     #[test]
     fn puts_decorators_on_method_parameters() {
-        let source = "class A { m(@d a, @e b = 1) {} }";
+        let source = "class A { m(@d a, @e b = 1, @f c?, @g ...d) {} }";
         let file = parse_file(source, FileKind::Gts);
         let converter = make_converter(&file, source);
         let method: JsMethodClassMember = find_member(&file);
@@ -984,9 +1001,10 @@ mod tests {
             panic!("expected parameters");
         };
         let params = converter.convert_parameters(&parameters);
+        // Without a `?`, the span is the binding's.
         let a = get_identifier(&params[0]);
         assert_eq!(a.decorators.len(), 1);
-        assert_eq!(a.span, Span::new(12, 16));
+        assert_eq!(a.span, Span::new(15, 16));
         let Pattern::Assignment(default) = &params[1] else {
             panic!("expected a default");
         };
@@ -995,6 +1013,16 @@ mod tests {
         let b = get_identifier(&default.left);
         assert!(b.decorators.is_empty());
         assert_eq!(b.span, Span::new(21, 22));
+        // With a `?`, the span starts at the decorators.
+        let c = get_identifier(&params[2]);
+        assert!(c.optional);
+        assert_eq!(c.span, Span::new(28, 33));
+        // A rest parameter's decorators are dropped.
+        let Pattern::Rest(rest) = &params[3] else {
+            panic!("expected a rest element");
+        };
+        assert!(rest.decorators.is_empty());
+        assert_eq!(rest.span, Span::new(38, 42));
     }
 
     #[test]
