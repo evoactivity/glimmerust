@@ -1,13 +1,14 @@
 //! Classes and decorators.
 
 use biome_js_syntax::{
-    AnyJsBinding, AnyJsClassMember, AnyJsDecorator, AnyJsExpression, JsClassDeclaration,
-    JsClassExportDefaultDeclaration, JsClassExpression, JsClassMemberList, JsDecoratorList,
-    JsExtendsClause, JsSyntaxNode, JsSyntaxToken, TsImplementsClause, TsPropertyParameter,
-    TsTypeParameters,
+    AnyJsBinding, AnyJsClassMember, AnyJsClassMemberName, AnyJsDecorator, AnyJsExpression,
+    JsClassDeclaration, JsClassExportDefaultDeclaration, JsClassExpression, JsClassMemberList,
+    JsDecoratorList, JsExtendsClause, JsSyntaxNode, JsSyntaxToken, TsImplementsClause,
+    TsPropertyParameter, TsTypeParameters,
 };
 use biome_rowan::{AstNode, AstNodeList, AstSeparatedList, SyntaxResult};
 
+use super::expressions::PropertyKey;
 use super::Converter;
 use crate::estree::nodes::*;
 use crate::estree::values::Span;
@@ -165,6 +166,31 @@ impl Converter<'_> {
                 }
             })
             .collect()
+    }
+
+    /// The name of a class member, which can also be private, as in `#a`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the classes family calls it for class members")
+    )]
+    pub(super) fn convert_class_member_name(&self, name: &AnyJsClassMemberName) -> PropertyKey {
+        match name {
+            AnyJsClassMemberName::JsLiteralMemberName(name) => PropertyKey {
+                key: self.convert_literal_member_name(name),
+                computed: false,
+            },
+            AnyJsClassMemberName::JsComputedMemberName(name) => PropertyKey {
+                key: self.convert_computed_member_name(name),
+                computed: true,
+            },
+            // Classes family.
+            AnyJsClassMemberName::JsPrivateClassMemberName(_)
+            // Only in GritQL patterns.
+            | AnyJsClassMemberName::JsMetavariable(_) => PropertyKey {
+                key: Expression::Unconverted(self.unconverted(name.syntax())),
+                computed: false,
+            },
+        }
     }
 
     pub(super) fn convert_class_expression(&self, class: &JsClassExpression) -> Expression {

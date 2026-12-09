@@ -1094,6 +1094,15 @@ pub(super) fn write_ts_type(writer: &mut Writer, node: &TsType) {
     }
 }
 
+pub(super) fn write_ts_signature(writer: &mut Writer, node: &TsSignature) {
+    match node {
+        TsSignature::Unconverted(value) => {
+            writer.write_u8(0);
+            write_unconverted(writer, value);
+        }
+    }
+}
+
 pub(super) fn write_ts_type_parameter_declaration(
     writer: &mut Writer,
     node: &TsTypeParameterDeclaration,

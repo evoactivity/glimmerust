@@ -2,7 +2,7 @@
 //! the TypeScript expressions.
 
 use biome_js_syntax::{
-    AnyTsReturnType, AnyTsType, AnyTsTypeParameterModifier, TsAsExpression,
+    AnyTsReturnType, AnyTsType, AnyTsTypeMember, AnyTsTypeParameterModifier, TsAsExpression,
     TsInstantiationExpression, TsNonNullAssertionExpression, TsReturnTypeAnnotation,
     TsSatisfiesExpression, TsTypeArguments, TsTypeAssertionExpression, TsTypeParameters,
 };
@@ -52,6 +52,29 @@ impl Converter<'_> {
             | AnyTsType::TsVoidType(_)
             // Only in GritQL patterns.
             | AnyTsType::JsMetavariable(_) => TsType::Unconverted(self.unconverted(ty.syntax())),
+        }
+    }
+
+    /// A member of an object type or an interface body.
+    #[expect(
+        dead_code,
+        reason = "the TS types and TS declarations families call it"
+    )]
+    pub(super) fn convert_type_member(&self, member: &AnyTsTypeMember) -> TsSignature {
+        match member {
+            // TS types family. A bogus member has no stand-in yet.
+            AnyTsTypeMember::JsBogusMember(_)
+            | AnyTsTypeMember::TsCallSignatureTypeMember(_)
+            | AnyTsTypeMember::TsConstructSignatureTypeMember(_)
+            | AnyTsTypeMember::TsGetterSignatureTypeMember(_)
+            | AnyTsTypeMember::TsIndexSignatureTypeMember(_)
+            | AnyTsTypeMember::TsMethodSignatureTypeMember(_)
+            | AnyTsTypeMember::TsPropertySignatureTypeMember(_)
+            | AnyTsTypeMember::TsSetterSignatureTypeMember(_)
+            // Only in GritQL patterns.
+            | AnyTsTypeMember::JsMetavariable(_) => {
+                TsSignature::Unconverted(self.unconverted(member.syntax()))
+            }
         }
     }
 

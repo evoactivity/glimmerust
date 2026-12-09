@@ -23,11 +23,7 @@ impl Converter<'_> {
                 Expression::String(Box::new(self.make_string_literal(&token)))
             }
             AnyJsLiteralExpression::JsNumberLiteralExpression(_) => {
-                Expression::Numeric(Box::new(NumericLiteral {
-                    value: parse_js_number_with_single_rounding(text).unwrap_or(f64::NAN),
-                    raw,
-                    span,
-                }))
+                Expression::Numeric(Box::new(self.make_number_literal(&token)))
             }
             AnyJsLiteralExpression::JsBooleanLiteralExpression(_) => {
                 Expression::Boolean(Box::new(BooleanLiteral {
@@ -53,15 +49,27 @@ impl Converter<'_> {
                 }))
             }
             AnyJsLiteralExpression::JsBigintLiteralExpression(_) => {
-                let bigint = canonicalize_js_bigint_literal(text)
-                    .map(|digits| digits.trim_end_matches('n').to_owned())
-                    .unwrap_or_default();
-                Expression::BigInt(Box::new(BigIntLiteral {
-                    raw,
-                    bigint: Text::Owned(bigint),
-                    span,
-                }))
+                Expression::BigInt(Box::new(self.make_bigint_literal(&token)))
             }
+        }
+    }
+
+    pub(super) fn make_number_literal(&self, token: &JsSyntaxToken) -> NumericLiteral {
+        NumericLiteral {
+            value: parse_js_number_with_single_rounding(token.text_trimmed()).unwrap_or(f64::NAN),
+            raw: self.token_text(token),
+            span: self.token_span(token),
+        }
+    }
+
+    pub(super) fn make_bigint_literal(&self, token: &JsSyntaxToken) -> BigIntLiteral {
+        let bigint = canonicalize_js_bigint_literal(token.text_trimmed())
+            .map(|digits| digits.trim_end_matches('n').to_owned())
+            .unwrap_or_default();
+        BigIntLiteral {
+            raw: self.token_text(token),
+            bigint: Text::Owned(bigint),
+            span: self.token_span(token),
         }
     }
 

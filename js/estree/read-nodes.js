@@ -964,6 +964,15 @@ export function readTsType() {
   }
 }
 
+export function readTsSignature() {
+  switch (readU8()) {
+    case 0:
+      return readUnconverted();
+    default:
+      throw new Error("Unknown TsSignature in the transfer buffer");
+  }
+}
+
 export function readTsTypeParameterDeclaration() {
   const params = readList(readTsTypeParameter);
   const start = readU32();

@@ -19,6 +19,14 @@ pub enum TsType {
     Unconverted(Box<Unconverted>),
 }
 
+/// A member of an object type or an interface body, such as `a: T` or
+/// `(): T`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TsSignature {
+    // TS types family: add variants here.
+    Unconverted(Box<Unconverted>),
+}
+
 /// The type parameters of a declaration, such as `<T extends U = V>`.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(any(), transfer(type_name = "TSTypeParameterDeclaration"))]
