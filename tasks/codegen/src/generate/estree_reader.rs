@@ -14,8 +14,10 @@ use crate::schema::{EnumDef, FieldDef, FieldType, Schema, StructDef, TypeDef};
 const TAKEN_NAMES: &[&str] = &["type", "start", "end", "node"];
 
 /// Names that cannot be a local variable in a module. A field with one of
-/// these names is read into a variable with `_` after the name.
+/// these names is read into a variable with `_` after the name. Modules
+/// are strict, so `arguments` and `eval` are in the list too.
 const RESERVED_WORDS: &[&str] = &[
+    "arguments",
     "await",
     "break",
     "case",
@@ -29,6 +31,7 @@ const RESERVED_WORDS: &[&str] = &[
     "do",
     "else",
     "enum",
+    "eval",
     "export",
     "extends",
     "false",
