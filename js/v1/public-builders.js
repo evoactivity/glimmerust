@@ -233,9 +233,43 @@ function buildSexpr(path, params = [], hash = buildHash([]), loc) {
 }
 
 function buildHead(original, loc) {
-  let [head, ...tail] = asPresentArray(original.split("."));
+  let [head, ...tail] = asPresentArray(splitPath(original));
   let headNode = b.head({ original: head, loc: buildLoc(loc || null) });
   return b.path({ head: headNode, tail, loc: buildLoc(loc || null) });
+}
+
+// Splits a path the way Handlebars reads it: `[...]` is one segment, dots
+// included, with `\\` and `\]` unescaped. Upstream splits on every `.` and
+// keeps the brackets, which the printer would then bracket again.
+// From https://github.com/emberjs/ember.js/pull/21794
+function splitPath(original) {
+  let segments = [];
+  let segment = "";
+  let index = 0;
+
+  while (index < original.length) {
+    let char = original[index];
+    let atStart = segment === "" || (segments.length === 0 && segment === "@");
+
+    if (char === "[" && atStart) {
+      let end = index + 1;
+      while (end < original.length && original[end] !== "]") {
+        end += original[end] === "\\" ? 2 : 1;
+      }
+      segment += original.slice(index + 1, end).replace(/\\([\\\]])/gu, "$1");
+      index = end + 1;
+    } else if (char === ".") {
+      segments.push(segment);
+      segment = "";
+      index++;
+    } else {
+      segment += char;
+      index++;
+    }
+  }
+
+  segments.push(segment);
+  return segments;
 }
 
 function buildThis(loc) {

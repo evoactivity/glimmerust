@@ -75,6 +75,31 @@ describe("print", function () {
       expect(reprint("{{[this]}}")).to.equal("{{this.[this]}}");
     });
 
+    // From https://github.com/emberjs/ember.js/pull/21794. `array.[0]` and
+    // `this.list.[1]` printed as `array.[[0\]]` and `this.list.[[1\]]` when
+    // `b.path()` kept the brackets in the segment.
+    it("reads segment literals in b.path() as the parser does", function () {
+      for (const source of [
+        "this.list.[1]",
+        "array.[0]",
+        "foo.[true]",
+        "foo.[bar baz]",
+        "foo.[bar.baz]",
+        "foo.[a\\]b]",
+        "[foo bar]",
+        "@[foo bar].baz",
+      ]) {
+        const template = `{{${source}}}`;
+        const built = b.path(source);
+        const parsed = preprocess(template).body[0].path;
+        expect(
+          { head: built.head.original, tail: built.tail },
+          source,
+        ).to.deep.equal({ head: parsed.head.original, tail: parsed.tail });
+        expect(print(b.mustache(built)), source).to.equal(template);
+      }
+    });
+
     it("prints a path made with the builders", function () {
       const path = b.path("foo");
       path.tail = ["bar baz"];
