@@ -12,7 +12,9 @@ interface OpenTag {
 
 /**
  * Finds where a content tag's content ends, reading the content the way
- * `@glimmer/syntax` does. This matches the `findEnd` option that content-tag takes for each tag.
+ * `@glimmer/syntax` does. It has the signature of the `findEnd` option that
+ * https://github.com/embroider-build/content-tag/pull/138 proposes;
+ * released versions of content-tag do not have that option.
  *
  * Returns the index in `source` of the `<` of the closing tag. Indexes are
  * UTF-16 code units, as in any JavaScript string.
@@ -22,8 +24,9 @@ interface OpenTag {
  * missing, that is the end of `source`.
  *
  * The error also has a `code` that says what was left open, such as
- * `"missing-closing-tag"` or `"unclosed-mustache"`. content-tag reports a
- * `"missing-closing-tag"` on the opening tag, whatever its `offset`.
+ * `"missing-closing-tag"` or `"unclosed-mustache"`. The proposed content-tag
+ * option reports a `"missing-closing-tag"` on the opening tag, whatever its
+ * `offset`.
  */
 export function findEnd(source: string, openTag: OpenTag): number;
 

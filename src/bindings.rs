@@ -20,8 +20,9 @@ extern "C" {
     fn js_type_error(message: &str) -> JsValue;
 }
 
-/// Finds where a content tag's content ends. This matches the `findEnd` option
-/// that content-tag takes for each tag, so it can be passed to it directly.
+/// Finds where a content tag's content ends. It has the signature of the
+/// `findEnd` option that <https://github.com/embroider-build/content-tag/pull/138>
+/// proposes; released versions of content-tag do not have that option.
 ///
 /// `source` is the whole file, and `openTag` is `{ name, contentStart }`, where
 /// `contentStart` is the index just after the opening tag. Returns the index
