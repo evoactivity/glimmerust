@@ -1,6 +1,6 @@
 # glimmerust
 
-> **Alpha.** The API may change between alpha releases.
+> **Alpha.** The API **WILL** change between alpha releases.
 
 glimmerust parses the files of Ember's Glimmer components, which are `.gjs`
 and `.gts` files with JavaScript or TypeScript and `<template>` tags, and
@@ -18,7 +18,7 @@ and TypeScript parser is [Biome](https://biomejs.dev)'s, from a
 ## Install
 
 ```sh
-npm install glimmerust@alpha
+pnpm install glimmerust@alpha
 ```
 
 glimmerust needs Node 22 or later.
