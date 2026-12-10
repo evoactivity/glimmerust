@@ -174,6 +174,50 @@ describe("print", function () {
     });
   });
 
+  // https://github.com/emberjs/ember.js/pull/21873. The round-trip templates
+  // are in test/upstream/generation/print-test.ts.
+  describe("string literals", function () {
+    it('writes a built value as it is, with only `"` escaped', function () {
+      for (const [value, expected] of [
+        ["line one\nline two", '"line one\nline two"'],
+        ['say "hi"', '"say \\"hi\\""'],
+        ['a\\"b', '"a\\\\"b"'],
+      ]) {
+        const parts = [
+          [b.mustache(b.path("foo"), [b.string(value)]), `{{foo ${expected}}}`],
+          [
+            b.mustache(
+              b.path("foo"),
+              [],
+              b.hash([b.pair("k", b.string(value))]),
+            ),
+            `{{foo k=${expected}}}`,
+          ],
+          [
+            b.mustache(b.path("foo"), [
+              b.sexpr(b.path("bar"), [b.string(value)]),
+            ]),
+            `{{foo (bar ${expected})}}`,
+          ],
+          [
+            b.element("div", {
+              attrs: [
+                b.attr("title", b.mustache(b.path("foo"), [b.string(value)])),
+              ],
+            }),
+            `<div title={{foo ${expected}}}></div>`,
+          ],
+        ];
+        for (const [node, printed] of parts) {
+          expect(print(node), JSON.stringify(value)).to.equal(printed);
+        }
+
+        const [mustache] = preprocess(`{{foo ${expected}}}`).body;
+        expect(mustache.params[0].value).to.equal(value);
+      }
+    });
+  });
+
   describe("raw blocks", function () {
     it("prints a raw block as a raw block", function () {
       for (const template of [

@@ -3,7 +3,7 @@
 These are the tests of `@glimmer/syntax`, copied without changes from
 `packages/@glimmer/syntax/test` in the
 [ember.js repository](https://github.com/emberjs/ember.js), at commit
-`12945a4529`. The tests last changed in commit `4b96a37a2c`.
+`3389069521`. The tests last changed in commit `cf9841b3a0`.
 
 They run in Node with QUnit, with `pnpm test:upstream`. The test files import
 `@glimmer/syntax`, which `test/harness/register.js` sends to `js/index.js`.

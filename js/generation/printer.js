@@ -670,7 +670,10 @@ export default class Printer {
       return;
     }
 
-    this.buffer += JSON.stringify(str.value);
+    // Handlebars string literals only unescape `\"`, so other characters
+    // (backslashes, newlines) must be written as-is to keep their value.
+    // https://github.com/emberjs/ember.js/pull/21873
+    this.buffer += `"${str.value.replace(/"/g, '\\"')}"`;
   }
 
   BooleanLiteral(bool) {
