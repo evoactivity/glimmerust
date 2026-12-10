@@ -1,14 +1,30 @@
 {
   "name": "glimmerust",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Glimmer template scanning and parsing, in Rust",
+  "version": "0.1.0-alpha.0",
+  "description": "A fault-tolerant parser for Glimmer gjs, gts and hbs files, written in Rust and compiled to WebAssembly",
+  "keywords": [
+    "glimmer",
+    "ember",
+    "gjs",
+    "gts",
+    "handlebars",
+    "parser",
+    "estree",
+    "wasm"
+  ],
   "repository": {
     "type": "git",
-    "url": "git+ssh://git@github.com/evoactivity/glimmerust.git"
+    "url": "git+https://github.com/evoactivity/glimmerust.git"
+  },
+  "homepage": "https://github.com/evoactivity/glimmerust#readme",
+  "bugs": {
+    "url": "https://github.com/evoactivity/glimmerust/issues"
   },
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "exports": {
     ".": {
       "browser": {
@@ -34,12 +50,16 @@
     "index.d.ts",
     "index.d.cts"
   ],
+  "publishConfig": {
+    "tag": "alpha"
+  },
   "scripts": {
     "bench": "node bench/index.js",
     "build": "./build.sh",
     "codegen": "cargo run -p codegen",
     "format": "prettier . --write",
     "lint": "prettier . --check && publint",
+    "prepack": "./build.sh",
     "test": "pnpm test:node && pnpm test:upstream",
     "test:node": "mocha 'test/node/*.test.js'",
     "test:upstream": "node --import ./test/harness/register.js node_modules/qunit/bin/qunit.js 'test/upstream/**/*-test.ts'"

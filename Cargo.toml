@@ -3,7 +3,7 @@ name = "glimmerust"
 description = "Glimmer template scanning and parsing, in Rust"
 repository = "https://github.com/evoactivity/glimmerust"
 license = "MIT"
-version = "0.0.0"
+version = "0.1.0-alpha.0"
 edition = "2021"
 
 [lib]
