@@ -13,8 +13,8 @@ impl EventedTokenizer {
         Ok(())
     }
 
-    // Upstream stays in `doctype` until a space, so `<!DOCTYPE>` swallows the
-    // rest of the input and `<!DOCTYPEhtml>` loses its name.
+    // `<!DOCTYPE>` ends at its `>` and `<!DOCTYPEhtml>` keeps its name.
+    // Matches simple-html-tokenizer 1.0.1, which fixed this in
     // https://github.com/emberjs/simple-html-tokenizer/pull/132
     pub(super) fn doctype(&mut self) {
         if self.peek().is_some_and(is_space) {
@@ -71,7 +71,8 @@ impl EventedTokenizer {
             return Ok(());
         };
         // The rest of the keyword is five characters in the Basic
-        // Multilingual Plane. Upstream also consumes the character after it.
+        // Multilingual Plane. Matches simple-html-tokenizer 1.0.1, which
+        // stopped consuming the character after it in
         // https://github.com/emberjs/simple-html-tokenizer/pull/130
         for _ in 0..5 {
             self.consume();
@@ -80,11 +81,10 @@ impl EventedTokenizer {
         Ok(())
     }
 
-    // Upstream has no handler for `beforeDoctypePublicIdentifier` and
-    // `afterDoctypeSystemKeyword`, and stays in `afterDoctypePublicKeyword`
-    // forever on any character other than a space, a quote or `>`. The four
-    // states after a keyword follow the HTML standard instead.
-    // https://github.com/emberjs/simple-html-tokenizer/pull/129
+    // The four states after a keyword follow the HTML standard. Matches
+    // simple-html-tokenizer 1.0.1, which added the missing handlers in
+    // https://github.com/emberjs/simple-html-tokenizer/pull/129 and fixed a
+    // loop in `afterDoctypePublicKeyword` in
     // https://github.com/emberjs/simple-html-tokenizer/pull/130
 
     pub(super) fn after_doctype_public_keyword<D: TokenizerDelegate>(

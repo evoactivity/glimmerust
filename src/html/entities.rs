@@ -71,9 +71,8 @@ impl EntityParser {
             EntityParser::Html5 => NAMED_ENTITIES,
             _ => &[],
         };
-        // Upstream's table is a plain JavaScript object, so it also finds
-        // names on `Object.prototype`, such as `constructor`, and decodes them
-        // to the source of the function.
+        // Names on `Object.prototype`, such as `constructor`, are not
+        // references. Matches simple-html-tokenizer 1.0.1, which fixed this in
         // https://github.com/emberjs/simple-html-tokenizer/pull/128
         named
             .binary_search_by(|(name, _)| (*name).cmp(entity))

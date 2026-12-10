@@ -122,8 +122,8 @@ impl EventedTokenizer {
     }
 
     /// Moves past the next character and returns it. At the end of the input
-    /// it returns `None` and stays where it is. Upstream moves past the end,
-    /// so the next part of the input starts with characters already read.
+    /// it returns `None` and stays where it is. Matches simple-html-tokenizer
+    /// 1.0.1, which fixed this in
     /// <https://github.com/emberjs/simple-html-tokenizer/pull/131>
     pub fn consume(&mut self) -> Option<char> {
         let c = self.peek()?;

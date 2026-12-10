@@ -1,4 +1,4 @@
-//! The HTML tokenizer, a port of `simple-html-tokenizer` 1.0.0, which
+//! The HTML tokenizer, a port of `simple-html-tokenizer` 1.0.1, which
 //! `@glimmer/syntax` uses for the text between mustaches.
 //!
 //! [EventedTokenizer] reads HTML and calls a [TokenizerDelegate] for each

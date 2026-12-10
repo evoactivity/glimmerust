@@ -780,9 +780,9 @@ mod details {
     }
 }
 
-/// Bugs in `simple-html-tokenizer` that this port fixes, following the HTML
-/// standard. Reported in https://github.com/emberjs/simple-html-tokenizer/pull/127
-/// to https://github.com/emberjs/simple-html-tokenizer/pull/131.
+/// Bugs in `simple-html-tokenizer` 1.0.0 that 1.0.1 fixed, following the HTML
+/// standard, in https://github.com/emberjs/simple-html-tokenizer/pull/127
+/// to https://github.com/emberjs/simple-html-tokenizer/pull/132.
 mod upstream_fixes {
     use super::*;
 

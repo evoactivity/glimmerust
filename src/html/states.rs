@@ -118,7 +118,8 @@ impl EventedTokenizer {
             delegate.finish_comment(self)?;
             self.transition_to(State::BeforeData);
         } else {
-            // Upstream appends only the `-` and drops `c`.
+            // Keeps `c` after the `-`. Matches simple-html-tokenizer 1.0.1,
+            // which fixed this in
             // https://github.com/emberjs/simple-html-tokenizer/pull/127
             delegate.append_to_comment_data(self, &format!("-{c}"))?;
             self.transition_to(State::Comment);
