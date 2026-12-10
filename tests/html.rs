@@ -751,32 +751,6 @@ mod details {
     }
 
     #[test]
-    fn states_without_a_handler_fail() {
-        let error =
-            tokenize("<!DOCTYPE html SYSTEM \"x\">", TokenizeOptions::default()).unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "unhandled state afterDoctypeSystemKeyword"
-        );
-        let error =
-            tokenize("<!DOCTYPE html PUBLIC  \"x\">", TokenizeOptions::default()).unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "unhandled state beforeDoctypePublicIdentifier"
-        );
-    }
-
-    #[test]
-    fn a_state_that_upstream_never_leaves_fails() {
-        // Upstream loops forever on this input.
-        let error = tokenize("<!DOCTYPE html PUBLIC x>", TokenizeOptions::default()).unwrap_err();
-        assert_eq!(
-            error,
-            TokenizeError::Tokenizer(TokenizerError::Stuck(State::AfterDoctypePublicKeyword))
-        );
-    }
-
-    #[test]
     fn end_tags_cannot_have_attributes_or_close_themselves() {
         for input in ["</div foo>", "</div/>"] {
             let error = tokenize(input, TokenizeOptions::default()).unwrap_err();
@@ -786,53 +760,6 @@ mod details {
                 "{input}"
             );
         }
-    }
-
-    #[test]
-    fn input_consumed_past_the_end_is_skipped_in_the_next_part() {
-        // `PUBLIC` consumes one more character than the first part has, so
-        // the space at the start of the second part is skipped, and `x` is
-        // read in the state that upstream never leaves.
-        let mut steps = Steps::default();
-        let mut tokenizer = EventedTokenizer::new(EntityParser::Html5, Mode::Precompile);
-        tokenizer
-            .tokenize_part("<!doctype html PUBLIC", &mut steps)
-            .unwrap();
-        let error = tokenizer.tokenize_part(" x", &mut steps).unwrap_err();
-        assert_eq!(
-            error,
-            TokenizerError::Stuck(State::AfterDoctypePublicKeyword)
-        );
-    }
-
-    #[test]
-    fn a_keyword_at_the_end_of_a_part_then_an_astral_character_fails_like_upstream() {
-        let mut steps = Steps::default();
-        let mut tokenizer = EventedTokenizer::new(EntityParser::Html5, Mode::Precompile);
-        tokenizer
-            .tokenize_part("<!doctype html SYSTEM", &mut steps)
-            .unwrap();
-        let error = tokenizer.tokenize_part("😀", &mut steps).unwrap_err();
-        assert_eq!(
-            error,
-            TokenizerError::UnhandledState(State::AfterDoctypeSystemKeyword)
-        );
-    }
-
-    #[test]
-    fn a_keyword_followed_by_an_astral_character_fails_like_upstream() {
-        let error = tokenize("<!doctype html public😀", TokenizeOptions::default()).unwrap_err();
-        assert_eq!(
-            error,
-            TokenizeError::Tokenizer(TokenizerError::Stuck(State::AfterDoctypePublicKeyword))
-        );
-        let error = tokenize("<!doctype html system😀", TokenizeOptions::default()).unwrap_err();
-        assert_eq!(
-            error,
-            TokenizeError::Tokenizer(TokenizerError::UnhandledState(
-                State::AfterDoctypeSystemKeyword
-            ))
-        );
     }
 
     #[test]
@@ -905,5 +832,223 @@ mod upstream_fixes {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn a_system_identifier_without_a_public_identifier() {
+        assert_eq!(
+            tokens("<!DOCTYPE html SYSTEM \"about:legacy-compat\">"),
+            [doctype(None, Some("about:legacy-compat"))]
+        );
+        assert_eq!(
+            tokens("<!DOCTYPE html system  'about:legacy-compat'>"),
+            [doctype(None, Some("about:legacy-compat"))]
+        );
+        assert_eq!(
+            tokens("<!DOCTYPE html SYSTEM\"x\">"),
+            [doctype(None, Some("x"))]
+        );
+        assert_eq!(tokens("<!DOCTYPE html SYSTEM>"), [doctype(None, None)]);
+        assert_eq!(tokens("<!DOCTYPE html SYSTEM >"), [doctype(None, None)]);
+    }
+
+    #[test]
+    fn spaces_before_a_public_identifier() {
+        assert_eq!(
+            tokens("<!DOCTYPE html PUBLIC \"x\">"),
+            [doctype(Some("x"), None)]
+        );
+        assert_eq!(
+            tokens("<!DOCTYPE html PUBLIC  \"x\">"),
+            [doctype(Some("x"), None)]
+        );
+        assert_eq!(
+            tokens("<!DOCTYPE html PUBLIC \n\t'x'>"),
+            [doctype(Some("x"), None)]
+        );
+        assert_eq!(tokens("<!DOCTYPE html PUBLIC  >"), [doctype(None, None)]);
+    }
+
+    #[test]
+    fn a_quote_just_after_the_keyword() {
+        assert_eq!(
+            tokens("<!DOCTYPE html PUBLIC\"x\">"),
+            [doctype(Some("x"), None)]
+        );
+        assert_eq!(
+            tokens("<!DOCTYPE html PUBLIC'x' 'y'>"),
+            [doctype(Some("x"), Some("y"))]
+        );
+    }
+
+    #[test]
+    fn a_doctype_that_cannot_be_read_is_skipped_up_to_its_end() {
+        for input in [
+            "<!DOCTYPE html PUBLIC x>",
+            "<!DOCTYPE html PUBLIC  x \"y\">",
+            "<!DOCTYPE html SYSTEM x>",
+            "<!DOCTYPE html SYSTEM  x 'y'>",
+        ] {
+            assert_eq!(
+                tokens(&format!("{input}<p>a</p>")),
+                [
+                    doctype(None, None),
+                    start_tag("p"),
+                    chars("a"),
+                    end_tag("p")
+                ],
+                "{input}"
+            );
+        }
+        assert_eq!(
+            tokens_with("<!DOCTYPE html PUBLIC x>\n<p>", Mode::Precompile, true),
+            [
+                loc_info(doctype(None, None), 1, 0, 1, 24),
+                loc_info(chars("\n"), 1, 24, 2, 0),
+                loc_info(start_tag("p"), 2, 0, 2, 3),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_keyword_followed_by_an_astral_character() {
+        for input in [
+            "<!doctype html public😀>",
+            "<!doctype html system😀>",
+            "<!doctype html public 😀>",
+            "<!doctype html system 😀>",
+        ] {
+            assert_eq!(tokens(input), [doctype(None, None)], "{input}");
+        }
+        assert_eq!(
+            tokens("<!doctype html public😀 \"x\">a"),
+            [doctype(None, None), chars("a")]
+        );
+    }
+
+    /// Records each callback, the doctype callbacks too, with the line and
+    /// column of the tokenizer when it is called.
+    #[derive(Default)]
+    struct LocatedSteps(Vec<String>);
+
+    impl LocatedSteps {
+        fn push(&mut self, tokenizer: &EventedTokenizer, step: &str) -> Result<(), TokenizerError> {
+            self.0
+                .push(format!("{step} at {}:{}", tokenizer.line, tokenizer.column));
+            Ok(())
+        }
+    }
+
+    macro_rules! located_steps {
+        (
+            steps: [$($method:ident => $step:literal),*],
+            text_steps: [$($text_method:ident => $text_step:literal),*]
+        ) => {
+            impl TokenizerDelegate for LocatedSteps {
+                type Error = TokenizerError;
+
+                fn reset(&mut self) {
+                    self.0.push("reset".into());
+                }
+                fn begin_attribute_value(
+                    &mut self,
+                    tokenizer: &mut EventedTokenizer,
+                    quoted: bool,
+                ) -> Result<(), TokenizerError> {
+                    self.push(tokenizer, &format!("beginAttributeValue {quoted}"))
+                }
+                $(
+                    fn $method(
+                        &mut self,
+                        tokenizer: &mut EventedTokenizer,
+                    ) -> Result<(), TokenizerError> {
+                        self.push(tokenizer, $step)
+                    }
+                )*
+                $(
+                    fn $text_method(
+                        &mut self,
+                        tokenizer: &mut EventedTokenizer,
+                        text: &str,
+                    ) -> Result<(), TokenizerError> {
+                        self.push(tokenizer, &format!("{} {text:?}", $text_step))
+                    }
+                )*
+            }
+        };
+    }
+
+    located_steps! {
+        steps: [
+            begin_data => "beginData",
+            finish_data => "finishData",
+            begin_comment => "beginComment",
+            finish_comment => "finishComment",
+            tag_open => "tagOpen",
+            begin_start_tag => "beginStartTag",
+            begin_end_tag => "beginEndTag",
+            mark_tag_as_self_closing => "markTagAsSelfClosing",
+            finish_tag => "finishTag",
+            begin_attribute => "beginAttribute",
+            finish_attribute_value => "finishAttributeValue",
+            begin_doctype => "beginDoctype",
+            end_doctype => "endDoctype"
+        ],
+        text_steps: [
+            append_to_data => "appendToData",
+            append_to_comment_data => "appendToCommentData",
+            append_to_tag_name => "appendToTagName",
+            append_to_attribute_name => "appendToAttributeName",
+            append_to_attribute_value => "appendToAttributeValue",
+            report_syntax_error => "reportSyntaxError",
+            append_to_doctype_name => "appendToDoctypeName",
+            append_to_doctype_public_identifier => "appendToDoctypePublicIdentifier",
+            append_to_doctype_system_identifier => "appendToDoctypeSystemIdentifier"
+        ]
+    }
+
+    /// The steps for `parts` read one after the other with
+    /// [EventedTokenizer::tokenize_part], and where the tokenizer ends.
+    fn located_steps_of_parts(parts: &[&str]) -> (Vec<String>, Position) {
+        let mut steps = LocatedSteps::default();
+        let mut tokenizer = EventedTokenizer::new(EntityParser::Html5, Mode::Precompile);
+        for part in parts {
+            tokenizer.tokenize_part(part, &mut steps).unwrap();
+        }
+        tokenizer.tokenize_eof(&mut steps).unwrap();
+        let end = Position {
+            line: tokenizer.line,
+            column: tokenizer.column,
+        };
+        (steps.0, end)
+    }
+
+    #[test]
+    fn a_keyword_at_the_end_of_a_part() {
+        let (_, end) = located_steps_of_parts(&["<!DOCTYPE html PUBLIC"]);
+        assert_eq!(
+            end,
+            Position {
+                line: 1,
+                column: 21
+            }
+        );
+        let joined = located_steps_of_parts(&["<!DOCTYPE html PUBLIC\n\"x\">"]);
+        assert_eq!(
+            located_steps_of_parts(&["<!DOCTYPE html PUBLIC", "\n\"x\">"]),
+            joined
+        );
+        assert!(joined
+            .0
+            .contains(&"appendToDoctypePublicIdentifier \"x\" at 2:2".to_string()));
+        assert_eq!(joined.1, Position { line: 2, column: 4 });
+        assert_eq!(
+            tokens_with("<!DOCTYPE html PUBLIC\n\"x\">", Mode::Precompile, true),
+            [loc_info(doctype(Some("x"), None), 1, 0, 2, 4)]
+        );
+        assert_eq!(
+            located_steps_of_parts(&["<!doctype html system", "😀>a"]),
+            located_steps_of_parts(&["<!doctype html system😀>a"])
+        );
     }
 }

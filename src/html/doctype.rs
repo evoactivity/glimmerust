@@ -1,7 +1,7 @@
 //! The handlers for `<!DOCTYPE ...>`.
 
 use super::evented::{is_space, lower_case_code_unit};
-use super::{EventedTokenizer, State, TokenizerDelegate, TokenizerError};
+use super::{EventedTokenizer, State, TokenizerDelegate};
 
 type Result<E> = std::result::Result<(), E>;
 
@@ -57,47 +57,124 @@ impl EventedTokenizer {
         if c == '>' {
             return self.end_doctype(delegate);
         }
-        let is_public = self.next_upper_case_is(c, 5, "PUBLIC");
-        let is_system = self.next_upper_case_is(c, 5, "SYSTEM");
-        // Upstream consumes six more code units, which is the rest of the
-        // keyword and the character after it. When that character is outside
-        // the Basic Multilingual Plane, upstream stops between its two halves
-        // and reads the second half in the next state, where it fails.
-        let split = (is_public || is_system) && self.consume_code_units(6);
-        if is_public {
-            self.transition_to(State::AfterDoctypePublicKeyword);
-            if split {
-                return Err(TokenizerError::Stuck(self.state).into());
-            }
-        } else if is_system {
-            self.transition_to(State::AfterDoctypeSystemKeyword);
-            if split {
-                return Err(TokenizerError::UnhandledState(self.state).into());
-            }
+        let next_state = if self.next_upper_case_is(c, 5, "PUBLIC") {
+            State::AfterDoctypePublicKeyword
+        } else if self.next_upper_case_is(c, 5, "SYSTEM") {
+            State::AfterDoctypeSystemKeyword
+        } else {
+            return Ok(());
+        };
+        // The rest of the keyword is five characters in the Basic
+        // Multilingual Plane. Upstream also consumes the character after it.
+        // https://github.com/emberjs/simple-html-tokenizer/pull/126
+        for _ in 0..5 {
+            self.consume();
         }
+        self.transition_to(next_state);
         Ok(())
     }
+
+    // Upstream has no handler for `beforeDoctypePublicIdentifier` and
+    // `afterDoctypeSystemKeyword`, and stays in `afterDoctypePublicKeyword`
+    // forever on any character other than a space, a quote or `>`. The four
+    // states after a keyword follow the HTML standard instead.
+    // https://github.com/emberjs/simple-html-tokenizer/pull/126
 
     pub(super) fn after_doctype_public_keyword<D: TokenizerDelegate>(
         &mut self,
         delegate: &mut D,
     ) -> Result<D::Error> {
-        let c = self.peek().unwrap_or_default();
-        if is_space(c) {
+        if self.peek().is_some_and(is_space) {
+            self.consume();
             self.transition_to(State::BeforeDoctypePublicIdentifier);
+            return Ok(());
+        }
+        self.start_doctype_identifier(
+            delegate,
+            State::DoctypePublicIdentifierDoubleQuoted,
+            State::DoctypePublicIdentifierSingleQuoted,
+        )
+    }
+
+    pub(super) fn before_doctype_public_identifier<D: TokenizerDelegate>(
+        &mut self,
+        delegate: &mut D,
+    ) -> Result<D::Error> {
+        if self.peek().is_some_and(is_space) {
             self.consume();
-        } else if c == '"' {
-            self.transition_to(State::DoctypePublicIdentifierDoubleQuoted);
+            return Ok(());
+        }
+        self.start_doctype_identifier(
+            delegate,
+            State::DoctypePublicIdentifierDoubleQuoted,
+            State::DoctypePublicIdentifierSingleQuoted,
+        )
+    }
+
+    pub(super) fn after_doctype_system_keyword<D: TokenizerDelegate>(
+        &mut self,
+        delegate: &mut D,
+    ) -> Result<D::Error> {
+        if self.peek().is_some_and(is_space) {
             self.consume();
-        } else if c == '\'' {
-            self.transition_to(State::DoctypePublicIdentifierSingleQuoted);
+            self.transition_to(State::BeforeDoctypeSystemIdentifier);
+            return Ok(());
+        }
+        self.start_doctype_identifier(
+            delegate,
+            State::DoctypeSystemIdentifierDoubleQuoted,
+            State::DoctypeSystemIdentifierSingleQuoted,
+        )
+    }
+
+    pub(super) fn before_doctype_system_identifier<D: TokenizerDelegate>(
+        &mut self,
+        delegate: &mut D,
+    ) -> Result<D::Error> {
+        if self.peek().is_some_and(is_space) {
             self.consume();
-        } else if c == '>' {
-            self.consume();
+            return Ok(());
+        }
+        self.start_doctype_identifier(
+            delegate,
+            State::DoctypeSystemIdentifierDoubleQuoted,
+            State::DoctypeSystemIdentifierSingleQuoted,
+        )
+    }
+
+    /// What the states after `PUBLIC` or `SYSTEM` do with the next character
+    /// when it is not a space. A quote starts the identifier and `>` ends the
+    /// doctype. Anything else is read again in `bogusDoctype`.
+    fn start_doctype_identifier<D: TokenizerDelegate>(
+        &mut self,
+        delegate: &mut D,
+        double_quoted: State,
+        single_quoted: State,
+    ) -> Result<D::Error> {
+        match self.peek() {
+            Some('"') => {
+                self.consume();
+                self.transition_to(double_quoted);
+            }
+            Some('\'') => {
+                self.consume();
+                self.transition_to(single_quoted);
+            }
+            Some('>') => {
+                self.consume();
+                self.end_doctype(delegate)?;
+            }
+            _ => self.transition_to(State::BogusDoctype),
+        }
+        Ok(())
+    }
+
+    pub(super) fn bogus_doctype<D: TokenizerDelegate>(
+        &mut self,
+        delegate: &mut D,
+    ) -> Result<D::Error> {
+        if self.consume_char() == '>' {
             self.end_doctype(delegate)?;
-        } else {
-            // Upstream neither consumes the character nor leaves the state.
-            return Err(TokenizerError::Stuck(self.state).into());
         }
         Ok(())
     }

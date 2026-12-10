@@ -158,16 +158,6 @@ impl EventedTokenizer {
         Some(c)
     }
 
-    /// Consumes `count` UTF-16 code units. Returns whether that would end
-    /// between the two halves of a character, which this port consumes whole.
-    pub(super) fn consume_code_units(&mut self, count: usize) -> bool {
-        let mut units = 0;
-        while units < count {
-            units += self.consume().map_or(1, char::len_utf16);
-        }
-        units > count
-    }
-
     /// Skips the characters that [Self::consume] already counted past the
     /// end of the input. Returns whether that ends between the two halves of
     /// a character, which this port skips whole.
@@ -307,6 +297,7 @@ impl EventedTokenizer {
             S::DoctypeName => self.doctype_name(delegate),
             S::AfterDoctypeName => self.after_doctype_name(delegate),
             S::AfterDoctypePublicKeyword => self.after_doctype_public_keyword(delegate),
+            S::BeforeDoctypePublicIdentifier => self.before_doctype_public_identifier(delegate),
             S::DoctypePublicIdentifierDoubleQuoted => self.doctype_public_identifier(delegate, '"'),
             S::DoctypePublicIdentifierSingleQuoted => {
                 self.doctype_public_identifier(delegate, '\'')
@@ -315,14 +306,14 @@ impl EventedTokenizer {
             S::BetweenDoctypePublicAndSystemIdentifiers => {
                 self.between_doctype_public_and_system_identifiers(delegate)
             }
+            S::AfterDoctypeSystemKeyword => self.after_doctype_system_keyword(delegate),
+            S::BeforeDoctypeSystemIdentifier => self.before_doctype_system_identifier(delegate),
             S::DoctypeSystemIdentifierDoubleQuoted => self.doctype_system_identifier(delegate, '"'),
             S::DoctypeSystemIdentifierSingleQuoted => {
                 self.doctype_system_identifier(delegate, '\'')
             }
             S::AfterDoctypeSystemIdentifier => self.after_doctype_system_identifier(delegate),
-            S::BeforeDoctypePublicIdentifier | S::AfterDoctypeSystemKeyword => {
-                Err(TokenizerError::UnhandledState(self.state).into())
-            }
+            S::BogusDoctype => self.bogus_doctype(delegate),
         }
     }
 }
