@@ -124,7 +124,7 @@ impl EventedTokenizer {
     /// Moves past the next character and returns it. At the end of the input
     /// it returns `None` and stays where it is. Upstream moves past the end,
     /// so the next part of the input starts with characters already read.
-    /// https://github.com/emberjs/simple-html-tokenizer/pull/126
+    /// <https://github.com/emberjs/simple-html-tokenizer/pull/126>
     pub fn consume(&mut self) -> Option<char> {
         let c = self.peek()?;
         self.index += c.len_utf8();

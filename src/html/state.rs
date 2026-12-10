@@ -15,7 +15,7 @@ pub enum State {
     AfterDoctypePublicKeyword,
     /// Upstream moves to this state but has no handler for it. The port
     /// handles it as the HTML standard does.
-    /// https://github.com/emberjs/simple-html-tokenizer/pull/126
+    /// <https://github.com/emberjs/simple-html-tokenizer/pull/126>
     BeforeDoctypePublicIdentifier,
     DoctypePublicIdentifierDoubleQuoted,
     DoctypePublicIdentifierSingleQuoted,
@@ -23,17 +23,17 @@ pub enum State {
     BetweenDoctypePublicAndSystemIdentifiers,
     /// Upstream moves to this state but has no handler for it. The port
     /// handles it as the HTML standard does.
-    /// https://github.com/emberjs/simple-html-tokenizer/pull/126
+    /// <https://github.com/emberjs/simple-html-tokenizer/pull/126>
     AfterDoctypeSystemKeyword,
     /// Not in upstream. The port adds it from the HTML standard.
-    /// https://github.com/emberjs/simple-html-tokenizer/pull/126
+    /// <https://github.com/emberjs/simple-html-tokenizer/pull/126>
     BeforeDoctypeSystemIdentifier,
     DoctypeSystemIdentifierDoubleQuoted,
     DoctypeSystemIdentifierSingleQuoted,
     AfterDoctypeSystemIdentifier,
     /// Not in upstream. The port adds it from the HTML standard, to skip
     /// the rest of a doctype it cannot read.
-    /// https://github.com/emberjs/simple-html-tokenizer/pull/126
+    /// <https://github.com/emberjs/simple-html-tokenizer/pull/126>
     BogusDoctype,
     CommentStart,
     CommentStartDash,
