@@ -120,6 +120,13 @@ function isRawBlock(block) {
 
 export default class Printer {
   buffer = "";
+  // Where the last text and the last `}}` ended, as buffer lengths.
+  textEnd = -1;
+  textTail = "";
+  curliesEnd = -1;
+  // Text in a raw block body is printed as it is, as Handlebars reads no
+  // mustaches or escapes there.
+  rawDepth = 0;
   options;
 
   constructor(options) {
@@ -376,17 +383,88 @@ export default class Printer {
       return;
     }
 
+    let chars;
     if (this.options.entityEncoding === "raw") {
       if (isInAttr && text.chars.includes(isInAttr)) {
-        this.buffer += escapeAttrValue(text.chars);
+        chars = escapeAttrValue(text.chars);
       } else {
-        this.buffer += text.chars;
+        chars = text.chars;
       }
     } else if (isInAttr) {
-      this.buffer += escapeAttrValue(text.chars);
+      chars = escapeAttrValue(text.chars);
     } else {
-      this.buffer += escapeText(text.chars);
+      chars = escapeText(text.chars);
     }
+
+    if (this.rawDepth > 0) {
+      this.text(chars);
+    } else {
+      this.writeText(chars);
+    }
+  }
+
+  /*
+    Upstream writes the text as it is, so the text `{{foo}}` (from the source
+    `\{{foo}}`) prints as a live mustache.
+    https://github.com/emberjs/ember.js/issues/21791
+    This follows the fix in https://github.com/emberjs/ember.js/pull/21794.
+
+    Handlebars reads `\{{` as text, and `\\{{` as `\` and a mustache. A `\`
+    anywhere else is text. The entities cover text that has no Handlebars
+    form: a `\` before the text `{{`, a `{` before a mustache and a `}`
+    after one.
+  */
+  writeText(chars) {
+    let pieces = chars.split("{{");
+    let first = pieces[0];
+
+    if (
+      (first.startsWith("}") && this.buffer.length === this.curliesEnd) ||
+      (first.startsWith("{") && this.tail() === "{")
+    ) {
+      first = `&#${first.charCodeAt(0)};${first.slice(1)}`;
+    }
+
+    this.text(first);
+
+    for (let index = 1; index < pieces.length; index++) {
+      this.openCurlies(true);
+      this.text(pieces[index]);
+    }
+  }
+
+  text(chars) {
+    if (chars !== "") {
+      this.buffer += chars;
+      this.textEnd = this.buffer.length;
+      this.textTail = chars.slice(-1);
+    }
+  }
+
+  // The last character, if text wrote it.
+  tail() {
+    return this.buffer.length === this.textEnd ? this.textTail : "";
+  }
+
+  // Writes `{{`, or `\{{` (which is text) when `escaped`, so that the text
+  // before it keeps its meaning.
+  openCurlies(escaped = false) {
+    let tail = this.tail();
+
+    if (tail === "\\") {
+      this.buffer = escaped
+        ? `${this.buffer.slice(0, -1)}&#92;`
+        : `${this.buffer}\\`;
+    } else if (tail === "{" && !escaped) {
+      this.buffer = `${this.buffer.slice(0, -1)}&#123;`;
+    }
+
+    this.buffer += escaped ? "\\{{" : "{{";
+  }
+
+  closeCurlies(close) {
+    this.buffer += close;
+    this.curliesEnd = this.buffer.length;
   }
 
   MustacheStatement(mustache) {
@@ -394,7 +472,8 @@ export default class Printer {
       return;
     }
 
-    this.buffer += mustache.trusting ? "{{{" : "{{";
+    this.openCurlies();
+    this.buffer += mustache.trusting ? "{" : "";
 
     if (mustache.strip.open) {
       this.buffer += "~";
@@ -408,7 +487,7 @@ export default class Printer {
       this.buffer += "~";
     }
 
-    this.buffer += mustache.trusting ? "}}}" : "}}";
+    this.closeCurlies(mustache.trusting ? "}}}" : "}}");
   }
 
   BlockStatement(block) {
@@ -422,10 +501,11 @@ export default class Printer {
     }
 
     if (block.chained) {
-      this.buffer += block.inverseStrip.open ? "{{~" : "{{";
-      this.buffer += "else ";
+      this.openCurlies();
+      this.buffer += block.inverseStrip.open ? "~else " : "else ";
     } else {
-      this.buffer += block.openStrip.open ? "{{~#" : "{{#";
+      this.openCurlies();
+      this.buffer += block.openStrip.open ? "~#" : "#";
     }
 
     this.Expression(block.path);
@@ -436,39 +516,44 @@ export default class Printer {
     }
 
     if (block.chained) {
-      this.buffer += block.inverseStrip.close ? "~}}" : "}}";
+      this.closeCurlies(block.inverseStrip.close ? "~}}" : "}}");
     } else {
-      this.buffer += block.openStrip.close ? "~}}" : "}}";
+      this.closeCurlies(block.openStrip.close ? "~}}" : "}}");
     }
 
     this.Block(block.program);
 
     if (block.inverse) {
       if (!block.inverse.chained) {
-        this.buffer += block.inverseStrip.open ? "{{~" : "{{";
-        this.buffer += "else";
-        this.buffer += block.inverseStrip.close ? "~}}" : "}}";
+        this.openCurlies();
+        this.buffer += block.inverseStrip.open ? "~else" : "else";
+        this.closeCurlies(block.inverseStrip.close ? "~}}" : "}}");
       }
 
       this.Block(block.inverse);
     }
 
     if (!block.chained) {
-      this.buffer += block.closeStrip.open ? "{{~/" : "{{/";
+      this.openCurlies();
+      this.buffer += block.closeStrip.open ? "~/" : "/";
       this.Expression(block.path);
-      this.buffer += block.closeStrip.close ? "~}}" : "}}";
+      this.closeCurlies(block.closeStrip.close ? "~}}" : "}}");
     }
   }
 
   // A raw block has no block params, `{{else}}` or whitespace control. The
-  // mustaches in its body are text, which prints as it was written.
+  // mustaches in its body are text, which prints as it was written. Its end
+  // tag needs no `openCurlies`, as Handlebars reads no escapes in the body.
   RawBlockStatement(block) {
-    this.buffer += "{{{{";
+    this.openCurlies();
+    this.buffer += "{{";
     this.Expression(block.path);
     this.Params(block.params);
     this.Hash(block.hash);
     this.buffer += "}}}}";
+    this.rawDepth++;
     this.Block(block.program);
+    this.rawDepth--;
     this.buffer += "{{{{/";
     this.Expression(block.path);
     this.buffer += "}}}}";
@@ -499,7 +584,8 @@ export default class Printer {
       return;
     }
 
-    this.buffer += `{{!--${comment.value}--}}`;
+    this.openCurlies();
+    this.buffer += `!--${comment.value}--}}`;
   }
 
   ElementModifierStatement(mod) {
@@ -626,6 +712,8 @@ export default class Printer {
     }
 
     this.buffer = "";
+    this.textEnd = -1;
+    this.curliesEnd = -1;
     this.Node(node);
     return this.buffer;
   }

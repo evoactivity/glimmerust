@@ -82,6 +82,60 @@ describe("print", function () {
     });
   });
 
+  // The cases from https://github.com/emberjs/ember.js/pull/21794.
+  describe("escaped mustaches", function () {
+    const templates = [
+      "\\{{escaped}}",
+      "\\\\{{live}}",
+      "\\\\\\{{live}}",
+      "a \\{{foo}} b",
+      '<p title="\\{{x}}">a \\{{y}} b</p>',
+      '<p class="a \\{{x}} {{y}}">\\{{a}}\\{{b}} {{c}} \\{{d</p>',
+      "{{#if x}}\\{{a}}{{else}}b\\\\{{/if}}",
+      "a\\\\{{!-- c --}}",
+      "a\\\\{{#if x}}b\\\\{{else if y}}c\\\\{{else}}d\\\\{{/if}}",
+      '<div class="a\\\\{{x}}b&#123;{{y}}"></div>',
+      "\\{{{{x}}",
+      "{{#if x}}&#125;a{{else if y}}&#125;b{{else}}&#125;c{{/if}}&#125;",
+      // A `}` after a comment needs no entity.
+      "{{!-- c --}}}",
+    ];
+
+    it("keeps `\\{{` as text and `\\\\{{` as a mustache", function () {
+      for (const template of templates) {
+        expect(reprint(template)).to.equal(template);
+      }
+    });
+
+    it("keeps them in codemod mode", function () {
+      for (const template of templates) {
+        const ast = preprocess(template, {
+          mode: "codemod",
+          parseOptions: { ignoreStandalone: true },
+        });
+        expect(print(ast, { entityEncoding: "raw" })).to.equal(template);
+      }
+    });
+
+    it("writes an entity for text that Handlebars cannot write next to a mustache", function () {
+      const mustache = () => b.mustache(b.path("x"));
+      const cases = [
+        [[b.text("a\\"), mustache()], "a\\\\{{x}}"],
+        [[b.text("a{"), mustache()], "a&#123;{{x}}"],
+        [[mustache(), b.text("}a")], "{{x}}&#125;a"],
+        [[b.text("a\\{{b")], "a&#92;\\{{b"],
+        [[b.text("a\\"), b.text("{{b")], "a&#92;\\{{b"],
+        [[b.text("{{{"), mustache()], "\\{{&#123;{{x}}"],
+        [[b.text("a{"), b.text("{b}}")], "a{&#123;b}}"],
+        [[b.text("a{"), b.text("{{b")], "a{\\{{b"],
+        [[mustache(), b.text(""), b.text("}")], "{{x}}&#125;"],
+      ];
+      for (const [body, expected] of cases) {
+        expect(print(b.template(body))).to.equal(expected);
+      }
+    });
+  });
+
   describe("raw blocks", function () {
     it("prints a raw block as a raw block", function () {
       for (const template of [
@@ -94,6 +148,10 @@ describe("print", function () {
         '{{{{wrap}}}}<b class="{{x}}">y</b>{{{{/wrap}}}}',
         "<div>{{{{wrap}}}}{{x}}{{{{/wrap}}}}</div>",
         "{{{{wrap}}}}a {{{{raw}}}}{{x}}{{{{/raw}}}} b{{{{/wrap}}}}",
+        "{{{{wrap}}}}\\{{x}} \\\\{{y}} a{{{z}}}{{{{/wrap}}}}",
+        '{{{{wrap}}}}<b title="\\{{x}}">\\{{y}}</b>{{{{/wrap}}}}',
+        "\\\\{{{{wrap}}}}x{{{{/wrap}}}}",
+        "{{x}}{{{{wrap}}}}}{{{{/wrap}}}}}",
       ]) {
         expect(reprint(template)).to.equal(template);
       }
