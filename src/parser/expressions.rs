@@ -202,9 +202,13 @@ impl Parser<'_> {
             return self.accept_expression(*head);
         }
         let original = path.original.as_str();
+        // An empty head, as in `{{[]}}` and `{{[].foo}}`, is left out of the
+        // parts, as upstream's Handlebars parser does.
+        let empty_head = matches!(&path.head, Some(hbs::PathHead::Name(name)) if name.is_empty());
         let all_parts = || {
             path.parts()
                 .into_iter()
+                .skip(usize::from(empty_head))
                 .map(str::to_owned)
                 .collect::<Vec<_>>()
         };
@@ -224,7 +228,7 @@ impl Parser<'_> {
                     self.report(error, loc.clone())?;
                     all_parts()
                 }
-                None => vec![path.parts().join("/")],
+                None => vec![all_parts().join("/")],
             }
         } else if original == "." {
             self.report(
@@ -236,9 +240,6 @@ impl Parser<'_> {
             all_parts()
         };
 
-        // `{{this.foo}}` has the head `this`. The Handlebars tree drops it, so
-        // it is found in `original`.
-        let this_head = original == "this" || (original.starts_with("this.") && original.len() > 5);
         let start = self
             .builder
             .source
@@ -256,16 +257,41 @@ impl Parser<'_> {
             })
         };
 
+        // Upstream's `preparePath` in @handlebars/parser leaves an empty head
+        // out of `parts`, so `{{[].foo}}` reads as `{{foo}}`,
+        // `{{this.[].foo}}` as `{{this.foo}}` and `{{@[].foo}}` as
+        // `{{@foo}}`. This gives the error upstream gives when the empty head
+        // is the whole path. When recovering, the empty head is read as it is
+        // for that error, as `this` or `@`, and the other parts are kept.
+        // https://github.com/emberjs/ember.js/pull/21880
+        if empty_head && !parts.is_empty() {
+            let head = if path.data {
+                self.report(EMPTY_AT_HEAD, loc.clone())?;
+                PathHead::At(AtHead {
+                    loc: head_span(1),
+                    name: "@".to_owned(),
+                })
+            } else {
+                self.report(EMPTY_HEAD, loc.clone())?;
+                PathHead::This(ThisHead { loc: loc.clone() })
+            };
+            return Ok(Expression::Path(PathExpression {
+                head,
+                tail: parts,
+                loc,
+            }));
+        }
+
+        // `{{this.foo}}` has the head `this`. The Handlebars tree drops it, so
+        // it is found in `original`.
+        let this_head = original == "this" || (original.starts_with("this.") && original.len() > 5);
         let head = if original == "." {
             PathHead::This(ThisHead { loc: loc.clone() })
         } else if this_head {
             PathHead::This(ThisHead { loc: head_span(4) })
         } else if path.data {
             if parts.is_empty() {
-                self.report(
-                    "Attempted to parse a path expression, but it was not valid. Paths beginning with @ must start with a-z.",
-                    loc.clone(),
-                )?;
+                self.report(EMPTY_AT_HEAD, loc.clone())?;
                 parts.push(String::new());
             }
             let head = parts.remove(0);
@@ -275,10 +301,7 @@ impl Parser<'_> {
             })
         } else {
             if parts.is_empty() {
-                self.report(
-                    "Attempted to parse a path expression, but it was not valid. Paths must start with a-z or A-Z.",
-                    loc.clone(),
-                )?;
+                self.report(EMPTY_HEAD, loc.clone())?;
                 return Ok(Expression::Path(PathExpression {
                     head: PathHead::This(ThisHead { loc: loc.clone() }),
                     tail: Vec::new(),
@@ -299,6 +322,10 @@ impl Parser<'_> {
         }))
     }
 }
+
+const EMPTY_HEAD: &str =
+    "Attempted to parse a path expression, but it was not valid. Paths must start with a-z or A-Z.";
+const EMPTY_AT_HEAD: &str = "Attempted to parse a path expression, but it was not valid. Paths beginning with @ must start with a-z.";
 
 /// A path that recovery adds and that is not in the template, such as
 /// `hash` for a hash literal. Its location is synthetic, which marks it.

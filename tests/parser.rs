@@ -653,6 +653,50 @@ mod details {
     }
 
     #[test]
+    fn an_empty_head_fails_with_or_without_a_tail() {
+        // Upstream gives these errors for an empty head on its own, and reads
+        // `{{[].foo}}` as `{{foo}}`, `{{this.[].foo}}` as `{{this.foo}}`,
+        // `{{@[].foo}}` as `{{@foo}}` and `{{[]/foo}}` as `{{foo}}`.
+        let name = "Attempted to parse a path expression, but it was not valid. Paths must start with a-z or A-Z.";
+        let at = "Attempted to parse a path expression, but it was not valid. Paths beginning with @ must start with a-z.";
+        for (template, message, code, column) in [
+            ("{{[]}}", name, "[]", 2),
+            ("{{this.[]}}", name, "this.[]", 2),
+            ("{{foo []}}", name, "[]", 6),
+            ("{{foo k=[]}}", name, "[]", 8),
+            ("{{@[]}}", at, "@[]", 2),
+            ("{{[].foo}}", name, "[].foo", 2),
+            ("{{[].foo.bar}}", name, "[].foo.bar", 2),
+            ("{{this.[].foo}}", name, "this.[].foo", 2),
+            ("{{[]/foo}}", name, "[]/foo", 2),
+            ("{{@[].foo}}", at, "@[].foo", 2),
+        ] {
+            assert_eq!(
+                error_message(template, Some("test-module")),
+                format!("{message}: \n\n|\n|  {code}\n|\n\n(error occurred in 'test-module' @ line 1 : column {column})"),
+                "{template}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_tail_segment_is_kept() {
+        let ast = parse("{{foo.[].bar}} {{foo.[]}}");
+        let tails: Vec<Vec<String>> = ast
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Mustache(mustache) => match &mustache.path {
+                    Expression::Path(path) => Some(path.tail.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tails, [vec!["", "bar"], vec![""]]);
+    }
+
+    #[test]
     fn mustaches_in_html_comments_are_comment_text() {
         let ast = parse("<!-- -{{x}} --{{y}} -->");
         assert_eq!(outline(&ast), "<!-- -{{x}} --{{y}} -->");
@@ -839,6 +883,17 @@ mod recovery {
             "{{if foo this bar}}",
             &["'.' is not a supported path in Glimmer; check for a path with a trailing '.'"],
         );
+    }
+
+    #[test]
+    fn an_empty_head_becomes_this_or_at() {
+        let name = "Attempted to parse a path expression, but it was not valid. Paths must start with a-z or A-Z.";
+        let at = "Attempted to parse a path expression, but it was not valid. Paths beginning with @ must start with a-z.";
+        recovers("{{[]}}", "{{this}}", &[name]);
+        recovers("{{[].foo.bar}}", "{{this.foo.bar}}", &[name]);
+        recovers("{{this.[].foo}}", "{{this.foo}}", &[name]);
+        recovers("{{@[].foo}}", "{{@.foo}}", &[at]);
+        recovers("{{x [].foo y}}", "{{x this.foo y}}", &[name]);
     }
 
     #[test]
