@@ -1,249 +1,276 @@
 # glimmerust
 
-> **Experimental.** This is a spike to support a discussion about fault
-> tolerant templates in Glint. It is not published to npm or crates.io, its
-> API will change, and it may be replaced or abandoned.
+> **Alpha.** The API may change between alpha releases.
 
-glimmerust reads Glimmer templates in Rust. Today it does two things.
+glimmerust parses the files of Ember's Glimmer components, which are `.gjs`
+and `.gts` files with JavaScript or TypeScript and `<template>` tags, and
+`.hbs` templates. It
+parses a whole file into one ESTree tree with the templates in it, and it
+keeps going after a syntax error, so a file that is being typed still gives
+a tree. It also has a JavaScript API that matches `@glimmer/syntax`.
 
-- It finds where the content of a `<template>` tag ends, so that a
-  `</template>` inside a comment or a string does not end the tag early.
-  content-tag can call it for this.
-- It lists the text to insert into a half typed template so that
-  `@glimmer/syntax` can parse it. Glint uses this to keep completions and
-  errors working while a template is being typed.
+The parsers are written in Rust and compiled to WebAssembly. The JavaScript
+and TypeScript parser is [Biome](https://biomejs.dev)'s, from a
+[fork](https://github.com/evoactivity/biome/tree/glimmer-template) that reads
+`<template>` tags. The template parser is a port of `@glimmer/syntax`,
+`@handlebars/parser` and `simple-html-tokenizer`.
 
-It is not a full Glimmer parser.
+## Install
 
-## Boundary scanner
-
-`scan_content` finds where the content of a content tag such as `<template>`
-ends. It takes the source that follows the opening tag, and the tag's name. It
-returns the length in bytes of the content, which is the offset of the `<` of
-the matching closing tag.
-
-```rust
-let src = "{{!-- </template> --}}<p>hi</p></template> rest";
-assert_eq!(glimmerust::scan_content(src, "template"), Ok(31));
+```sh
+npm install glimmerust@alpha
 ```
 
-It reads the content the way `@glimmer/syntax` reads a template, so a closing
-tag in any of these places does not end the content:
+glimmerust needs Node 22 or later.
 
-- a mustache's strings and escaped names, such as `{{t "</template>"}}`
-- a comment, such as `{{!-- </template> --}}` or `{{! </template> }}`
-- an HTML comment, such as `<!-- </template> -->`
-- a `<style>`, `<script>` or `<title>` element
-- a nested element with the same name, such as `<template id="row">`
+The package has three entry points:
 
-A self-closing element such as `<template />` is not counted as nested. Tag
-names are case-sensitive, so `<Template>` is a component, not a nested
-`<template>`.
+- `glimmerust/gjs` parses whole `.gjs`, `.gts` and `.hbs` files into ESTree.
+- `glimmerust/syntax` has the API of `@glimmer/syntax`, such as
+  `preprocess`, `print`, `traverse` and `builders`.
+- `glimmerust` finds where a `<template>` tag ends, and finds the text that
+  closes a template that is still being typed.
 
-It differs from `@glimmer/syntax` in one place. A closing tag in a quoted
-attribute value, such as `title="</template>"`, ends the content. A quote is
-often left open while a template is being typed, and the scanner cannot tell
-that from a value that contains the closing tag. If it read on, an open quote
-would run to the next quote in the file, which can be in the code after the
-content tag or in a later content tag. To put the closing tag in an attribute
-value, write it in a mustache, as in `title={{"</template>"}}`.
+`glimmerust/gjs` and `glimmerust/syntax` are ES modules that load the Node
+build of the WebAssembly, so they run in Node only. The root entry point has
+a Node build, which works with `import` and `require`, and a browser build.
 
-When the end cannot be found, it returns a `ScanError` that says which part
-was left open and where it starts.
+## glimmerust/gjs
 
-### Templates that are being typed
+### parseFile
 
-An editor sees templates while they are being typed, with a tag or a mustache
-left open, such as `<Demo @foo="x" @na`. Read strictly, the `</template>` that
-follows is then part of that tag. When the strict scan cannot find the end,
-the scanner tries again with four more rules:
-
-- A `<` inside a tag, outside quotes, ends the tag.
-- A `<` inside a mustache, outside a string, ends the mustache.
-- A `>` inside a mustache, outside a string, ends the mustache, together with
-  a `/` just before it, as in `<Demo @name={{@name />`. A `>` straight after
-  the `{{` is a partial, as in `{{>name}}`, so it does not end it.
-- A string in a mustache that has no closing quote ends at the end of its
-  line, or at a `<`.
-
-These rules only apply when the strict scan has failed, so they never change
-the end of a template that the strict scan can read. When the second scan
-also fails,
-the error from the strict scan is returned, unless the second scan read to the
-end without finding the closing tag. Then the closing tag is what is missing,
-and the strict scan only failed on the code that follows the template, so the
-missing closing tag is reported.
-
-### Repairing templates that are being typed
-
-`find_repairs` takes a whole template and returns the text that closes each
-part left open, and where to insert it. An editor can parse the repaired
-template to offer completions in a tag that is still being typed, anywhere in
-the template.
-
-```rust
-use glimmerust::{find_repairs, Repair};
-
-assert_eq!(
-    find_repairs("<Demo @na\n<p>more</p>"),
-    [Repair {
-        offset: 10,
-        text: "/>".into(),
-        start: 0,
-        end: 9,
-        message: "The `Demo` tag is not closed".into(),
-        placeholder: false,
-    }]
-);
-```
-
-It is for a template that `@glimmer/syntax` rejects. It does not first check
-that the template is broken, so parse the template first and only repair it
-when that fails. A valid template can contain text that these rules read as
-left open, such as a `<` on a new line inside a quoted attribute value.
-
-It uses the rules of the recovery scan to find where a part ends, except that
-any tag after a new line ends a quoted attribute value. Then it closes the
-part:
-
-- A tag gets `/>`, or `>` for an end tag. An unclosed attribute value is
-  closed with its quote first.
-- A mustache gets `}}`, or `}}}` for a triple mustache. A closing brace that
-  was already typed is not repeated, so `{{foo}` gets one `}`. An unclosed
-  string in a mustache is closed with its quote at the end of its line.
-- A comment gets `--}}`, `}}` or `-->`. An HTML comment keeps the dashes that
-  were already typed, so `<!-- a -` gets `->` and `<!` gets `---->`.
-- An element whose end tag is missing, such as `<p>`, gets its end tag. It
-  goes just before the end tag of an element that contains it, such as
-  `</div>` in `<div><p></div>`, or else at the end of the template. A void
-  element such as `<br>` needs no end tag.
-- An end tag with no element to close, such as a `</p>` with no `<p>` before
-  it, is turned into a comment. It gets two repairs with the same `start`,
-  `end` and `message`, which insert `<!--` before it and `-->` after it. A
-  `{{/name}}` with no block to close gets `{{!--` and `--}}` in the same way.
-  This also covers an end tag or a `{{/name}}` that is still being typed, such
-  as `</di`.
-- A block whose `{{/name}}` is missing, such as `{{#if x}}`, gets it, in the
-  same way as an element gets its end tag. Glimmer requires elements and
-  blocks to nest inside each other, so an end tag closes the blocks inside its
-  element first, and a `{{/name}}` closes the elements inside its block first.
-
-A part that is still open at the end of the template is closed there.
-
-Some parts cannot be read however they are closed, because a name or a value
-was not typed yet. Each of these gets a placeholder, which is the name `ɵ`.
-Its repair has `placeholder` set, so an editor can tell the name was not
-typed, and offer completions there. A placeholder goes:
-
-- after a `.` that ends a path, such as `{{this.`, which becomes `{{this.ɵ}}`
-- after an `@` with no name, such as `{{@`
-- after the `=` of a hash pair with no value, such as `{{foo a=`
-- after a name that follows a hash pair, such as the `b` of `{{foo a=1 b`,
-  together with an `=`, because only hash pairs can follow a hash pair
-- in a subexpression with nothing in it, such as `{{foo (`
-- in block params with no name, such as `{{#each xs as |` or `<Foo as |`
-
-A subexpression that is still open gets its `)`, and block params that are
-still open get their `|`.
-
-A part with nothing in it yet is turned into a comment or into text, so the
-rest of the template can still be read:
-
-- A mustache with nothing in it, such as `{{` or `{{#`, gets `{{!--` before
-  it and `--}}` after it. In an attribute value, where `@glimmer/syntax`
-  rejects a comment, it gets a `\` before it, which turns it into text.
-- A `<` or `</` with no tag name gets `<!--` before it and `-->` after it.
-
-A `{` or a `\` just before an inserted mustache would change how the
-mustache is read. An empty comment, `<!---->`, is inserted between them.
-
-Each repair also has a `start` and an `end`, where the part that was left open
-starts and ends, and a `message` that says what it is. For an element, the
-part is its start tag, and for a block it is its opening mustache. An editor can show these as the error,
-which is clearer than the error `@glimmer/syntax` gives. That error is often
-at the next tag, where it first notices that something is wrong.
-
-### From JavaScript
-
-The package exports `findEnd(source, openTag)`, built with wasm-pack. It
-matches the `findEnd` option that content-tag takes for each tag, so it can be
-passed to it directly:
+`parseFile(source, { filename, tokens })` parses a file and returns a
+`File` node.
 
 ```js
-import { Preprocessor } from "content-tag";
-import { findEnd } from "glimmerust";
+import { parseFile } from "glimmerust/gjs";
 
-const p = new Preprocessor({ tags: { template: { findEnd } } });
+const source = `import Component from "@glimmer/component";
+
+export default class Hello extends Component {
+  <template>Hello {{@name}}!</template>
+}
+`;
+
+const file = parseFile(source, { filename: "hello.gjs" });
+
+file.program.body[1].declaration.body.body[0].type; // "GlimmerTemplate"
+file.errors; // []
+file.templateErrors; // []
 ```
 
-`openTag` is `{ name, contentStart }`. It returns the index of the `<` of the
-closing tag. Indexes are UTF-16 code units, as in any JavaScript string. When
-the end cannot be found, it throws an `Error` with an `offset`, the index where
-the part that was left open starts, and a `code` that says what was left open,
-such as `"unclosed-mustache"`. When the closing tag itself is missing, the
-`code` is `"missing-closing-tag"` and the `offset` is the end of `source`.
-content-tag reports that error on the opening tag.
+The `filename` is required, and its extension decides the language:
 
-It also exports `findRepairs(template)`, which returns `find_repairs` as an
-array of `{ offset, text, start, end, message, placeholder }`, with offsets
-in UTF-16 code units.
+- `.gjs`, `.js`, `.mjs` and `.cjs` are JavaScript.
+- `.gts`, `.ts`, `.mts` and `.cts` are TypeScript.
+- `.hbs` is one template. The program's `body` is one `GlimmerTemplate`
+  that covers the whole file.
 
-Build it with `pnpm build`, which runs wasm-pack for Node and the browser, and
-test it with `pnpm test`.
+Any other extension throws a `TypeError`. `parseFile` never throws on a
+syntax error.
 
-### How it works
+The `File` has these properties:
 
-`@glimmer/syntax` runs the Handlebars lexer from `@handlebars/parser` first,
-and then reads the text between mustaches with `simple-html-tokenizer`. Both
-`@glimmer/syntax` and `@handlebars/parser` now live in the
-[Ember monorepo](https://github.com/emberjs/ember.js), whose copy of the
-Handlebars lexer and grammar is the same as the upstream
-`handlebars-lang/handlebars-parser`. The scanner does the same in one pass:
+- `program` is the `Program`. The JavaScript and TypeScript nodes have the
+  shape that [oxc-parser](https://oxc.rs) gives: ESTree, with
+  TypeScript-ESTree for TypeScript. The templates are `GlimmerTemplate` nodes
+  with the shape that
+  [ember-estree](https://github.com/NullVoxPopuli/ember-estree) gives. Their
+  node types start with `Glimmer`, such as `GlimmerElementNode`, apart from
+  the heads of paths: `AtHead`, `ThisHead` and `VarHead`.
+- `comments` lists the comments outside templates. It is the same array as
+  `program.comments`.
+- `errors` lists the JavaScript and TypeScript syntax errors, each as
+  `{ message, start, end }`.
+- `templateErrors` lists the errors in the templates, each with a `message`
+  as `@glimmer/syntax` gives it. An error that has a place in the file also
+  has `range`, `start`, `end` and `loc`.
+- `visitorKeys` is the same object as `fileVisitorKeys`.
 
-- `src/scan.rs` follows the Handlebars lexer. Every `{{` starts a mustache, a
-  comment or a raw block, which is read in full, unless a backslash escapes
-  it.
-- `src/html.rs` follows the states of `simple-html-tokenizer` for the text in
-  between, except for a closing tag in a quoted attribute value. A mustache
-  inside a tag changes the HTML state the way it does in `@glimmer/syntax`.
+Every node has `start` and `end`, which are offsets in UTF-16 code units, as
+in any JavaScript string. Template nodes also have `range` and `loc`, as
+ember-estree gives them.
 
-Existing Rust HTML tokenizers such as `html5ever` and `html5gum` follow the
-HTML standard instead. They lowercase tag names, which loses the difference
-between `<Template>` and `<template>`, and they read some comments and
-elements differently from `simple-html-tokenizer`.
+When part of the code cannot be parsed, the tree still has a node there. It
+has `recovered: "missing"` when the code is missing, or `recovered: "bogus"`
+when the code is there but cannot be read as that node:
 
-### Known differences from `@glimmer/syntax`
+```js
+const file = parseFile("const x = ;", { filename: "broken.gjs" });
 
-These only change how whitespace and text are read. They cannot move the end
-of the content in a template that `@glimmer/syntax` accepts.
+file.program.body[0].declarations[0].init;
+// { type: "Identifier", name: "", recovered: "missing", start: 9, end: 9 }
+file.errors;
+// [{ message: "Expected an expression, or an assignment but instead found ';'.", start: 10, end: 11 }]
+```
 
-- Whitespace control with `~`, and the removal of whitespace around blocks
-  that stand on their own line, are not applied.
-- Character references such as `&lt;` are not decoded.
-- The doctype states are read as one state that ends at `>`.
+A template with errors also gives a tree, and its errors are in
+`templateErrors`.
 
-The scanner follows `simple-html-tokenizer` 1.0.0, which `ember-source` uses
-from 7.5. Up to 7.4, `ember-source` uses 0.5.11. The only difference is a
-`<` or `</` followed by something other than a letter, `@` or `:`, such as
-`1 < 2` in text. Both versions read what follows as the start of a tag, in
-slightly different ways. `@glimmer/syntax` does not reject this: it silently
-drops a tag that is still open at the end of the text. So for text like this
-the two versions could find different ends. The comparison test does not
-cover it, because its fragments do not contain a bare `<`.
+A part of the code that glimmerust cannot convert to ESTree yet becomes a
+node of type `Unconverted`, with Biome's name for it in `biomeKind`. Please
+report one if you see it.
 
-## Tests
+With `tokens: true`, `program.tokens` lists the tokens of the whole file for
+ESLint, with typescript-estree's tokens outside templates and ember-estree's
+tokens in templates. Each `GlimmerTemplate` also gets its own
+part of the list as `tokens`.
 
-- `cargo test` runs the Rust tests for each construct the scanner reads.
-- `pnpm test` runs the JavaScript tests, and two tests that compare with
-  `@glimmer/syntax`.
-  - One builds 4000 templates from fragments, many of which hide a
-    `</template>`. For each one that `@glimmer/syntax` accepts as a whole
-    template, the first `</template>` before which the content is a whole
-    template must be where `findEnd` says the content ends.
-  - The other cuts generated templates off at every position. Each cut off
-    template that `@glimmer/syntax` rejects must be accepted once the repairs
-    from `findRepairs` are inserted.
+### findTemplateTags
 
-## Planned
+`findTemplateTags(source, { filename })` finds the `<template>` tags in a
+`.gjs` or `.gts` file. Each tag has the shape of an item of content-tag's
+`Preprocessor.parse` result. A tag with no closing tag is left out, and its
+error is in `errors`. It throws a `TypeError` for an `.hbs` file, which has no
+tags.
 
-- A full Glimmer parser that grows out of the scanner.
+```js
+import { findTemplateTags } from "glimmerust/gjs";
+
+const { templates, errors } = findTemplateTags(source, {
+  filename: "hello.gjs",
+});
+
+templates[0].type; // "class-member"
+templates[0].contents; // "Hello {{@name}}!"
+templates[0].contentRange.startUtf16Codepoint; // 104
+```
+
+### fileVisitorKeys
+
+`fileVisitorKeys` lists the child keys of every node type that `parseFile`
+can give, in the order to visit them. Pass it to ESLint as `visitorKeys`, or
+use it to walk the tree. `glimmerVisitorKeys` lists the keys of the template
+node types only.
+
+`glimmerust/gjs` has TypeScript types.
+
+## glimmerust/syntax
+
+`glimmerust/syntax` has the same exports as `@glimmer/syntax`, apart from
+ASTv2, and it passes `@glimmer/syntax`'s own tests, taken from the ember.js
+repository at commit `3389069521`. The parser runs in WebAssembly. The rest,
+such as the printer, the traversal and the builders, is `@glimmer/syntax`'s
+JavaScript.
+
+```js
+import { builders as b, preprocess, print, traverse } from "glimmerust/syntax";
+
+const ast = preprocess(`<h1 class="title">{{@title}}</h1>`);
+
+traverse(ast, {
+  PathExpression(node) {
+    if (node.original === "@title") return b.path("@heading");
+  },
+});
+
+print(ast); // '<h1 class="title">{{@heading}}</h1>'
+```
+
+`preprocess` also takes `recover: true`. A template with errors then gives a
+tree, and the errors are in the template's `errors` array, instead of being
+thrown:
+
+```js
+const template = preprocess("<div {{on 'click'", { recover: true });
+
+template.body[0].type; // "ElementNode"
+template.errors.length; // 2
+```
+
+`glimmerust/syntax` differs from `@glimmer/syntax` in these ways:
+
+- ASTv2 is not ported, so `ASTv2`, `normalize`, `node`, `SymbolTable`,
+  `BlockSymbolTable` and `ProgramSymbolTable` are missing.
+- `preprocess` takes a string or a `Source`, but not a Handlebars AST.
+- There are no TypeScript types for `glimmerust/syntax` yet.
+
+glimmerust fixes some bugs that `@glimmer/syntax` has. Each fix is reported
+upstream, and some are merged upstream:
+
+- A lone carriage return is a line break everywhere, so positions after it
+  are right ([ember.js#21875](https://github.com/emberjs/ember.js/pull/21875)).
+- A one-character text part in an attribute value gets its range
+  ([ember.js#21871](https://github.com/emberjs/ember.js/issues/21871)).
+- Block params on an end tag, such as `</div as |a|>`, give the error for
+  attributes on an end tag, where `@glimmer/syntax` throws a `TypeError`
+  ([ember.js#21876](https://github.com/emberjs/ember.js/pull/21876)).
+- A bracketed block param, such as `{{#each list as |[x]|}}`, is rejected as
+  it is in an angle bracket component, where `@glimmer/syntax` throws a
+  `TypeError`
+  ([ember.js#21877](https://github.com/emberjs/ember.js/pull/21877),
+  [handlebars-parser#41](https://github.com/handlebars-lang/handlebars-parser/issues/41)).
+- A path with an empty head and a tail, such as `{{[].foo}}`, is rejected.
+  `@glimmer/syntax` reads it as `{{foo}}`
+  ([ember.js#21880](https://github.com/emberjs/ember.js/pull/21880),
+  [handlebars-parser#42](https://github.com/handlebars-lang/handlebars-parser/issues/42)).
+- `print` keeps the brackets of a path segment such as `{{foo.[a b]}}`, and
+  keeps `\{{` escapes
+  ([ember.js#21791](https://github.com/emberjs/ember.js/issues/21791),
+  [ember.js#21794](https://github.com/emberjs/ember.js/pull/21794)).
+- `print` writes a raw block, `{{{{raw}}}}...{{{{/raw}}}}`, as a raw block
+  ([ember.js#21879](https://github.com/emberjs/ember.js/pull/21879)).
+- The HTML tokenizer has the fixes of `simple-html-tokenizer` 1.0.1.
+
+## glimmerust
+
+The root entry point exports two functions for content-tag and for editors.
+Both take offsets in UTF-16 code units. It has TypeScript types.
+
+`findEnd(source, openTag)` finds where the content of a `<template>` tag
+ends. It reads the content the way `@glimmer/syntax` does, so a
+`</template>` in a comment or a string does not end it. `openTag` is
+`{ name, contentStart }`, and it returns the index of the `<` of the closing
+tag:
+
+```js
+import { findEnd } from "glimmerust";
+
+const source = "<template>{{!-- </template> --}}<p>hi</p></template>";
+
+findEnd(source, { name: "template", contentStart: 10 }); // 41
+```
+
+When the end cannot be found, it throws an `Error` with a `code`, such as
+`"unclosed-mustache"` or `"missing-closing-tag"`, and an `offset`, where the
+part that was left open starts. It has the signature of the `findEnd` option
+that [content-tag#138](https://github.com/embroider-build/content-tag/pull/138)
+proposes. Released versions of content-tag do not have that option.
+
+`findRepairs(template)` takes a template that `@glimmer/syntax` rejects and
+lists the text that closes each part that was left open, such as an unclosed
+tag or mustache, and where to insert it. An editor can parse the repaired
+template to offer completions while a template is being typed:
+
+```js
+import { findRepairs } from "glimmerust";
+
+findRepairs("<Demo @na\n<p>more</p>");
+// [{ offset: 10, text: "/>", start: 0, end: 9,
+//    message: "The `Demo` tag is not closed", placeholder: false }]
+```
+
+A repair with `placeholder: true` inserts the name `ɵ` where a name or a
+value was not typed yet, as after the `.` of `{{this.`. Parse the template
+first and only repair it when that fails, as a valid template can contain
+text that `findRepairs` reads as left open.
+
+## Building from source
+
+The Rust crate is not published on crates.io. To build the package, you need
+the Rust toolchain in `rust-toolchain`, wasm-pack and pnpm:
+
+```sh
+pnpm install
+pnpm build    # wasm-pack builds pkg/node and pkg/standalone
+pnpm test     # the JavaScript tests and @glimmer/syntax's tests
+cargo test    # the Rust tests
+```
+
+`js/README.md` describes how the JavaScript API reads the parser's output.
+
+## Licence
+
+MIT. The package contains code from Biome, ember.js, Handlebars.js,
+simple-html-tokenizer and other projects. Their notices and licences are in
+`THIRD-PARTY-NOTICES.md`.
