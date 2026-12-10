@@ -18,12 +18,12 @@ codegen-units = 1
 wasm-bindgen = "0.2.95"
 js-sys = "0.3.64"
 # The Biome fork with Glimmer `<template>` tags (branch `glimmer-template`),
-# which parses the JavaScript and TypeScript of gjs and gts files. These are
-# local paths for now; see scratch/port-notes.md.
-biome_js_parser = { path = "../biome/crates/biome_js_parser" }
-biome_js_syntax = { path = "../biome/crates/biome_js_syntax" }
-biome_languages = { path = "../biome/crates/biome_languages" }
-biome_rowan = { path = "../biome/crates/biome_rowan" }
+# which parses the JavaScript and TypeScript of gjs and gts files. All four
+# crates must use the same commit.
+biome_js_parser = { git = "https://github.com/evoactivity/biome", rev = "289537cd84a27de4890877cbc3edd5cd73014955" }
+biome_js_syntax = { git = "https://github.com/evoactivity/biome", rev = "289537cd84a27de4890877cbc3edd5cd73014955" }
+biome_languages = { git = "https://github.com/evoactivity/biome", rev = "289537cd84a27de4890877cbc3edd5cd73014955" }
+biome_rowan = { git = "https://github.com/evoactivity/biome", rev = "289537cd84a27de4890877cbc3edd5cd73014955" }
 
 [workspace]
 members = ["tasks/codegen"]
