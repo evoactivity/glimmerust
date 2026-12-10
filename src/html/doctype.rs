@@ -66,7 +66,7 @@ impl EventedTokenizer {
         };
         // The rest of the keyword is five characters in the Basic
         // Multilingual Plane. Upstream also consumes the character after it.
-        // https://github.com/emberjs/simple-html-tokenizer/pull/126
+        // https://github.com/emberjs/simple-html-tokenizer/pull/130
         for _ in 0..5 {
             self.consume();
         }
@@ -78,7 +78,8 @@ impl EventedTokenizer {
     // `afterDoctypeSystemKeyword`, and stays in `afterDoctypePublicKeyword`
     // forever on any character other than a space, a quote or `>`. The four
     // states after a keyword follow the HTML standard instead.
-    // https://github.com/emberjs/simple-html-tokenizer/pull/126
+    // https://github.com/emberjs/simple-html-tokenizer/pull/129
+    // https://github.com/emberjs/simple-html-tokenizer/pull/130
 
     pub(super) fn after_doctype_public_keyword<D: TokenizerDelegate>(
         &mut self,

@@ -74,7 +74,7 @@ impl EntityParser {
         // Upstream's table is a plain JavaScript object, so it also finds
         // names on `Object.prototype`, such as `constructor`, and decodes them
         // to the source of the function.
-        // https://github.com/emberjs/simple-html-tokenizer/pull/126
+        // https://github.com/emberjs/simple-html-tokenizer/pull/128
         named
             .binary_search_by(|(name, _)| (*name).cmp(entity))
             .ok()
