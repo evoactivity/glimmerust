@@ -629,7 +629,7 @@ mod details {
         // Upstream fails here with a TypeError, as an end tag has no params.
         assert_eq!(
             error_message("<div></div as |a|>", None),
-            "Invalid end tag: closing tag must not have attributes: \n\n|\n|  </div as |a\n|\n\n(error occurred in 'an unknown module' @ line 1 : column 5)"
+            "Invalid end tag: closing tag must not have block parameters: \n\n|\n|  </div as |a\n|\n\n(error occurred in 'an unknown module' @ line 1 : column 5)"
         );
     }
 
@@ -664,23 +664,30 @@ mod recovery {
     use super::*;
 
     fn recover(template: &str) -> (Template, Vec<String>) {
+        let (ast, messages) = recover_messages(template);
+        let errors = messages
+            .iter()
+            .map(|message| message.split(':').next().unwrap_or_default().to_owned())
+            .collect();
+        (ast, errors)
+    }
+
+    /// The recovered tree and the whole message of each error.
+    fn recover_messages(template: &str) -> (Template, Vec<String>) {
         let options = PreprocessOptions {
             recover: true,
             ..Default::default()
         };
         let mut ast = preprocess(template, &options)
             .unwrap_or_else(|error| panic!("{template:?} failed: {error}"));
-        let errors = ast
+        let messages = ast
             .errors
             .take()
             .unwrap_or_default()
             .iter()
-            .map(|error| {
-                let message = error.message();
-                message.split(':').next().unwrap_or_default().to_owned()
-            })
+            .map(|error| error.message())
             .collect();
-        (ast, errors)
+        (ast, messages)
     }
 
     /// Checks the outline of the recovered tree and the start of each error.
@@ -908,6 +915,17 @@ mod recovery {
             "<Foo as |a this|></Foo>",
             "<Foo as |a|>[]</>",
             &["Invalid block parameters syntax"],
+        );
+    }
+
+    #[test]
+    fn block_params_in_an_end_tag_are_left_out() {
+        let (ast, messages) = recover_messages("<div></div as |a b|>");
+        assert_eq!(outline(&ast), "<div>[]</>");
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        assert!(
+            messages[0].starts_with("Invalid end tag: closing tag must not have block parameters"),
+            "{messages:?}"
         );
     }
 

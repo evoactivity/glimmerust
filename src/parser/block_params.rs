@@ -217,15 +217,17 @@ impl Builder<'_> {
 
     /// Upstream fails with a `TypeError` when it reads block params into an
     /// end tag, such as `</div as |a|>`, which has no params. This fails at
-    /// the same point with the error for an end tag with attributes. When
-    /// recovering, it is reported once and the params are left out.
+    /// the same point with an end tag error, from the start of the tag as the
+    /// other end tag errors are. When recovering, it is reported once and the
+    /// params are left out.
+    /// UPSTREAM-PR-end-tag-block-params
     fn reject_end_tag(&mut self, offset: SourceOffset, reported: &mut bool) -> Result {
         if !self.current_tag_is_end_tag() || *reported {
             return Ok(());
         }
         *reported = true;
         self.report(
-            "Invalid end tag: closing tag must not have attributes",
+            "Invalid end tag: closing tag must not have block parameters",
             self.current_tag_start().until(&offset, self.source),
         )
     }
