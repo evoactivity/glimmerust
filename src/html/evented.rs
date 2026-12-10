@@ -8,7 +8,7 @@
 //! halves, such as `beginStartTag` for `<😀>`, sees the column after the
 //! whole character. Columns count UTF-16 code units, as upstream.
 
-use super::{EntityParser, State, TokenizerDelegate, TokenizerError};
+use super::{EntityParser, State, TokenizerDelegate};
 
 /// How `@glimmer/syntax` is reading the template.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,10 +40,6 @@ pub struct EventedTokenizer {
     input: String,
     /// The byte offset of the next character in `input`.
     index: usize,
-    /// How many UTF-16 code units [Self::consume] moved past the end of the
-    /// input. Upstream moves its index past the end, so the next part of the
-    /// input starts with that many characters already read.
-    overshoot: usize,
     /// The name of the last tag. It decides whether `<` starts a tag inside
     /// `<title>`, `<style>` and `<script>`, and whether a new line after
     /// `<pre>` is dropped. An end tag clears it once it ends.
@@ -62,7 +58,6 @@ impl EventedTokenizer {
             step_column: 0,
             input: String::new(),
             index: 0,
-            overshoot: 0,
             tag_name_buffer: String::new(),
             entity_parser,
             mode,
@@ -74,7 +69,6 @@ impl EventedTokenizer {
         self.input.clear();
         self.tag_name_buffer.clear();
         self.index = 0;
-        self.overshoot = 0;
         self.line = 1;
         self.column = 0;
         self.step_line = 1;
@@ -104,19 +98,6 @@ impl EventedTokenizer {
         delegate: &mut D,
     ) -> Result<(), D::Error> {
         preprocess_input(input, &mut self.input);
-        if self.skip_overshoot() {
-            // Upstream reads the second half next. Only the doctype keyword
-            // states consume past the end, and they fail on it.
-            match self.state {
-                State::AfterDoctypePublicKeyword => {
-                    return Err(TokenizerError::Stuck(self.state).into())
-                }
-                State::AfterDoctypeSystemKeyword => {
-                    return Err(TokenizerError::UnhandledState(self.state).into())
-                }
-                _ => {}
-            }
-        }
         while self.index < self.input.len() {
             self.step(delegate)?;
         }
@@ -141,13 +122,11 @@ impl EventedTokenizer {
     }
 
     /// Moves past the next character and returns it. At the end of the input
-    /// it returns `None`, and still counts a column, as upstream does.
+    /// it returns `None` and stays where it is. Upstream moves past the end,
+    /// so the next part of the input starts with characters already read.
+    /// https://github.com/emberjs/simple-html-tokenizer/pull/126
     pub fn consume(&mut self) -> Option<char> {
-        let Some(c) = self.peek() else {
-            self.overshoot += 1;
-            self.column += 1;
-            return None;
-        };
+        let c = self.peek()?;
         self.index += c.len_utf8();
         if c == '\n' {
             self.line += 1;
@@ -156,24 +135,6 @@ impl EventedTokenizer {
             self.column += c.len_utf16();
         }
         Some(c)
-    }
-
-    /// Skips the characters that [Self::consume] already counted past the
-    /// end of the input. Returns whether that ends between the two halves of
-    /// a character, which this port skips whole.
-    fn skip_overshoot(&mut self) -> bool {
-        while self.overshoot > 0 {
-            let Some(c) = self.peek() else {
-                return false;
-            };
-            self.index += c.len_utf8();
-            if c.len_utf16() > self.overshoot {
-                self.overshoot = 0;
-                return true;
-            }
-            self.overshoot -= c.len_utf16();
-        }
-        false
     }
 
     /// Like [Self::consume], for the state handlers, which only run when

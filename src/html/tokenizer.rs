@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use super::{EntityParser, EventedTokenizer, Mode, TokenizerDelegate, TokenizerError};
+use super::{EntityParser, EventedTokenizer, Mode, TokenizerDelegate};
 use crate::source::{Location, Position};
 
 /// An attribute of a start tag: its name, its value, and whether the value
@@ -71,27 +71,18 @@ impl Token {
     }
 }
 
-/// Why [tokenize] failed. Upstream throws an `Error` with the same message,
-/// except where [TokenizerError::Stuck] says otherwise.
+/// Why [tokenize] failed. Upstream throws an `Error` with the same message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TokenizeError {
-    Tokenizer(TokenizerError),
     /// A callback for a start tag was called while reading another kind of
     /// token, as for the attribute of `</div foo>`. It holds the name of
     /// that kind.
     UnexpectedTokenType(&'static str),
 }
 
-impl From<TokenizerError> for TokenizeError {
-    fn from(error: TokenizerError) -> Self {
-        TokenizeError::Tokenizer(error)
-    }
-}
-
 impl fmt::Display for TokenizeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TokenizeError::Tokenizer(error) => error.fmt(f),
             TokenizeError::UnexpectedTokenType(name) => {
                 write!(f, "token type was unexpectedly {name}")
             }

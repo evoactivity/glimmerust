@@ -1,37 +1,7 @@
 //! The callbacks that [EventedTokenizer] calls as it reads HTML. This is
 //! `TokenizerDelegate` in `simple-html-tokenizer`.
 
-use super::{EventedTokenizer, State};
-
-/// Why the tokenizer stopped in a state where upstream fails or hangs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TokenizerError {
-    /// Upstream has no handler for the state, and throws "unhandled state".
-    /// See [State::AfterDoctypeSystemKeyword].
-    UnhandledState(State),
-    /// Upstream would read the same character in the same state forever,
-    /// as after `PUBLIC` in `<!DOCTYPE html PUBLIC x>`. The port stops instead.
-    Stuck(State),
-}
-
-impl std::fmt::Display for TokenizerError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            TokenizerError::UnhandledState(state) => {
-                write!(f, "unhandled state {}", state.as_str())
-            }
-            TokenizerError::Stuck(state) => {
-                write!(
-                    f,
-                    "the tokenizer cannot move past this character in state {}",
-                    state.as_str()
-                )
-            }
-        }
-    }
-}
-
-impl std::error::Error for TokenizerError {}
+use super::EventedTokenizer;
 
 type Result<E> = std::result::Result<(), E>;
 
@@ -45,7 +15,7 @@ type Result<E> = std::result::Result<(), E>;
 /// Text is passed as `&str`, because some callbacks get more than one
 /// character, such as the `--x` of `<!-- a --x -->`.
 pub trait TokenizerDelegate {
-    type Error: From<TokenizerError>;
+    type Error;
 
     fn reset(&mut self);
 

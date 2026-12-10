@@ -13,7 +13,7 @@ mod state;
 mod states;
 mod tokenizer;
 
-pub use delegate::{TokenizerDelegate, TokenizerError};
+pub use delegate::TokenizerDelegate;
 pub use entities::EntityParser;
 pub use evented::{EventedTokenizer, Mode};
 pub use state::State;

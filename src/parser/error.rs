@@ -3,7 +3,6 @@
 use std::fmt;
 
 use crate::handlebars;
-use crate::html::TokenizerError;
 use crate::source::{Source, SourceSpan};
 
 /// A template that `@glimmer/syntax` rejects. This is the error that
@@ -80,8 +79,6 @@ pub enum ParseError {
     Handlebars(handlebars::Error),
     /// The Glimmer rules rejected it.
     Syntax(Box<SyntaxError>),
-    /// The HTML tokenizer stopped. See [TokenizerError].
-    Tokenizer(TokenizerError),
     /// Upstream fails with a `TypeError` here, as for an array literal, which
     /// only the `square: node` Handlebars option allows.
     Unsupported(String),
@@ -92,7 +89,6 @@ impl ParseError {
         match self {
             ParseError::Handlebars(error) => error.message.clone(),
             ParseError::Syntax(error) => error.message.clone(),
-            ParseError::Tokenizer(error) => error.to_string(),
             ParseError::Unsupported(message) => message.clone(),
         }
     }
@@ -105,12 +101,6 @@ impl fmt::Display for ParseError {
 }
 
 impl std::error::Error for ParseError {}
-
-impl From<TokenizerError> for ParseError {
-    fn from(error: TokenizerError) -> Self {
-        ParseError::Tokenizer(error)
-    }
-}
 
 impl From<SyntaxError> for ParseError {
     fn from(error: SyntaxError) -> Self {

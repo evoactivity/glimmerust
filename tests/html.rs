@@ -1,6 +1,8 @@
 //! Tests for `glimmerust::html`, ported from `tests/tokenizer-tests.ts` in
 //! `simple-html-tokenizer` 1.0.0.
 
+use std::convert::Infallible;
+
 use glimmerust::html::*;
 use glimmerust::source::{Location, Position};
 
@@ -84,12 +86,12 @@ fn with_syntax_error(message: &str, mut token: Token) -> Token {
 struct Steps(Vec<String>);
 
 impl Steps {
-    fn push(&mut self, step: &str) -> Result<(), TokenizerError> {
+    fn push(&mut self, step: &str) -> Result<(), Infallible> {
         self.0.push(step.into());
         Ok(())
     }
 
-    fn push_text(&mut self, step: &str, text: &str) -> Result<(), TokenizerError> {
+    fn push_text(&mut self, step: &str, text: &str) -> Result<(), Infallible> {
         self.0.push(format!("{step} {text}"));
         Ok(())
     }
@@ -97,91 +99,87 @@ impl Steps {
 
 // The doctype callbacks are left to their defaults.
 impl TokenizerDelegate for Steps {
-    type Error = TokenizerError;
+    type Error = Infallible;
 
     fn reset(&mut self) {
         self.0.push("reset".into());
     }
-    fn begin_data(&mut self, _: &mut EventedTokenizer) -> Result<(), TokenizerError> {
+    fn begin_data(&mut self, _: &mut EventedTokenizer) -> Result<(), Infallible> {
         self.push("beginData")
     }
-    fn append_to_data(
-        &mut self,
-        _: &mut EventedTokenizer,
-        text: &str,
-    ) -> Result<(), TokenizerError> {
+    fn append_to_data(&mut self, _: &mut EventedTokenizer, text: &str) -> Result<(), Infallible> {
         self.push_text("appendToData", text)
     }
-    fn finish_data(&mut self, _: &mut EventedTokenizer) -> Result<(), TokenizerError> {
+    fn finish_data(&mut self, _: &mut EventedTokenizer) -> Result<(), Infallible> {
         self.push("finishData")
     }
-    fn begin_comment(&mut self, _: &mut EventedTokenizer) -> Result<(), TokenizerError> {
+    fn begin_comment(&mut self, _: &mut EventedTokenizer) -> Result<(), Infallible> {
         self.push("beginComment")
     }
     fn append_to_comment_data(
         &mut self,
         _: &mut EventedTokenizer,
         text: &str,
-    ) -> Result<(), TokenizerError> {
+    ) -> Result<(), Infallible> {
         self.push_text("appendToCommentData", text)
     }
-    fn finish_comment(&mut self, _: &mut EventedTokenizer) -> Result<(), TokenizerError> {
+    fn finish_comment(&mut self, _: &mut EventedTokenizer) -> Result<(), Infallible> {
         self.push("finishComment")
     }
-    fn tag_open(&mut self, _: &mut EventedTokenizer) -> Result<(), TokenizerError> {
+    fn tag_open(&mut self, _: &mut EventedTokenizer) -> Result<(), Infallible> {
         self.push("tagOpen")
     }
-    fn begin_start_tag(&mut self, _: &mut EventedTokenizer) -> Result<(), TokenizerError> {
+    fn begin_start_tag(&mut self, _: &mut EventedTokenizer) -> Result<(), Infallible> {
         self.push("beginStartTag")
     }
-    fn begin_end_tag(&mut self, _: &mut EventedTokenizer) -> Result<(), TokenizerError> {
+    fn begin_end_tag(&mut self, _: &mut EventedTokenizer) -> Result<(), Infallible> {
         self.push("beginEndTag")
     }
     fn append_to_tag_name(
         &mut self,
         _: &mut EventedTokenizer,
         text: &str,
-    ) -> Result<(), TokenizerError> {
+    ) -> Result<(), Infallible> {
         self.push_text("appendToTagName", text)
     }
-    fn mark_tag_as_self_closing(&mut self, _: &mut EventedTokenizer) -> Result<(), TokenizerError> {
+    fn mark_tag_as_self_closing(&mut self, _: &mut EventedTokenizer) -> Result<(), Infallible> {
         self.push("markTagAsSelfClosing")
     }
-    fn finish_tag(&mut self, _: &mut EventedTokenizer) -> Result<(), TokenizerError> {
+    fn finish_tag(&mut self, _: &mut EventedTokenizer) -> Result<(), Infallible> {
         self.push("finishTag")
     }
-    fn begin_attribute(&mut self, _: &mut EventedTokenizer) -> Result<(), TokenizerError> {
+    fn begin_attribute(&mut self, _: &mut EventedTokenizer) -> Result<(), Infallible> {
         self.push("beginAttribute")
     }
     fn append_to_attribute_name(
         &mut self,
         _: &mut EventedTokenizer,
         text: &str,
-    ) -> Result<(), TokenizerError> {
+    ) -> Result<(), Infallible> {
         self.push_text("appendToAttributeName", text)
     }
     fn begin_attribute_value(
         &mut self,
         _: &mut EventedTokenizer,
         quoted: bool,
-    ) -> Result<(), TokenizerError> {
+    ) -> Result<(), Infallible> {
         self.push_text("beginAttributeValue", &quoted.to_string())
     }
     fn append_to_attribute_value(
         &mut self,
         _: &mut EventedTokenizer,
         text: &str,
-    ) -> Result<(), TokenizerError> {
+    ) -> Result<(), Infallible> {
         self.push_text("appendToAttributeValue", text)
     }
-    fn finish_attribute_value(&mut self, _: &mut EventedTokenizer) -> Result<(), TokenizerError> {
+    fn finish_attribute_value(&mut self, _: &mut EventedTokenizer) -> Result<(), Infallible> {
         self.push("finishAttributeValue")
     }
     fn report_syntax_error(
         &mut self,
         _: &mut EventedTokenizer,
         message: &str,
-    ) -> Result<(), TokenizerError> {
+    ) -> Result<(), Infallible> {
         self.push_text("reportSyntaxError", message)
     }
 }
@@ -932,7 +930,7 @@ mod upstream_fixes {
     struct LocatedSteps(Vec<String>);
 
     impl LocatedSteps {
-        fn push(&mut self, tokenizer: &EventedTokenizer, step: &str) -> Result<(), TokenizerError> {
+        fn push(&mut self, tokenizer: &EventedTokenizer, step: &str) -> Result<(), Infallible> {
             self.0
                 .push(format!("{step} at {}:{}", tokenizer.line, tokenizer.column));
             Ok(())
@@ -945,7 +943,7 @@ mod upstream_fixes {
             text_steps: [$($text_method:ident => $text_step:literal),*]
         ) => {
             impl TokenizerDelegate for LocatedSteps {
-                type Error = TokenizerError;
+                type Error = Infallible;
 
                 fn reset(&mut self) {
                     self.0.push("reset".into());
@@ -954,14 +952,14 @@ mod upstream_fixes {
                     &mut self,
                     tokenizer: &mut EventedTokenizer,
                     quoted: bool,
-                ) -> Result<(), TokenizerError> {
+                ) -> Result<(), Infallible> {
                     self.push(tokenizer, &format!("beginAttributeValue {quoted}"))
                 }
                 $(
                     fn $method(
                         &mut self,
                         tokenizer: &mut EventedTokenizer,
-                    ) -> Result<(), TokenizerError> {
+                    ) -> Result<(), Infallible> {
                         self.push(tokenizer, $step)
                     }
                 )*
@@ -970,7 +968,7 @@ mod upstream_fixes {
                         &mut self,
                         tokenizer: &mut EventedTokenizer,
                         text: &str,
-                    ) -> Result<(), TokenizerError> {
+                    ) -> Result<(), Infallible> {
                         self.push(tokenizer, &format!("{} {text:?}", $text_step))
                     }
                 )*
@@ -1049,6 +1047,28 @@ mod upstream_fixes {
         assert_eq!(
             located_steps_of_parts(&["<!doctype html system", "😀>a"]),
             located_steps_of_parts(&["<!doctype html system😀>a"])
+        );
+    }
+
+    #[test]
+    fn consuming_at_the_end_of_the_input_stays_there() {
+        let mut steps = Steps::default();
+        let mut tokenizer = EventedTokenizer::new(EntityParser::Html5, Mode::Precompile);
+        tokenizer.tokenize_part("a\n", &mut steps).unwrap();
+        assert_eq!(tokenizer.consume(), None);
+        assert_eq!(tokenizer.consume(), None);
+        assert_eq!((tokenizer.line, tokenizer.column), (2, 0));
+        tokenizer.tokenize_part("bc", &mut steps).unwrap();
+        assert_eq!((tokenizer.line, tokenizer.column), (2, 2));
+        assert_eq!(
+            steps.0,
+            [
+                "beginData",
+                "appendToData a",
+                "appendToData \n",
+                "appendToData b",
+                "appendToData c"
+            ]
         );
     }
 }

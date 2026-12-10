@@ -418,19 +418,9 @@ impl<'s> Parser<'s> {
     fn content_statement(&mut self, content: hbs::ContentStatement) -> Result {
         self.update_tokenizer_location(&content);
         let Parser { tokenizer, builder } = self;
-        let result = tokenizer
+        tokenizer
             .tokenize_part(&content.value, builder)
-            .and_then(|()| tokenizer.flush_data(builder));
-        match result {
-            // Only the tokenizer itself fails when recovering. The rest of
-            // the content is left out, and reading carries on as text.
-            Err(error) if builder.recover => {
-                builder.errors.push(error);
-                tokenizer.transition_to(TokenizerState::BeforeData);
-                Ok(())
-            }
-            result => result,
-        }
+            .and_then(|()| tokenizer.flush_data(builder))
     }
 
     /// Moves the tokenizer to where the content starts, after any whitespace
