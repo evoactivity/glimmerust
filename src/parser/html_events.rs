@@ -172,7 +172,12 @@ impl TokenizerDelegate for Builder<'_> {
     fn append_to_attribute_name(&mut self, tokenizer: &mut EventedTokenizer, text: &str) -> Result {
         let attribute = self.current_attr();
         attribute.name.push_str(text);
-        if attribute.name == "as" {
+        // An end tag has no block params, so `</div as |a|>` is read as
+        // attributes and gives the end tag attributes error, as
+        // @glimmer/syntax did before 0.89. From 0.89, which added the block
+        // params reader, to 0.97 it fails with a TypeError.
+        // <https://github.com/emberjs/ember.js/pull/21876>
+        if attribute.name == "as" && !self.current_tag_is_end_tag() {
             self.parse_possible_block_params(tokenizer)?;
         }
         Ok(())

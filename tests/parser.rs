@@ -626,10 +626,15 @@ mod details {
 
     #[test]
     fn block_params_in_an_end_tag_fail() {
-        // Upstream fails here with a TypeError, as an end tag has no params.
+        // `as |a|` is read as attributes, as @glimmer/syntax did before 0.89.
+        // From 0.89 to 0.97 it fails with a TypeError.
         assert_eq!(
             error_message("<div></div as |a|>", None),
-            "Invalid end tag: closing tag must not have block parameters: \n\n|\n|  </div as |a\n|\n\n(error occurred in 'an unknown module' @ line 1 : column 5)"
+            "Invalid end tag: closing tag must not have attributes: \n\n|\n|  </div as \n|\n\n(error occurred in 'an unknown module' @ line 1 : column 5)"
+        );
+        assert_eq!(
+            error_message("<div></div as|a|>", None),
+            "Invalid end tag: closing tag must not have attributes: \n\n|\n|  </div as|a|\n|\n\n(error occurred in 'an unknown module' @ line 1 : column 5)"
         );
     }
 
@@ -1011,12 +1016,18 @@ mod recovery {
     }
 
     #[test]
-    fn block_params_in_an_end_tag_are_left_out() {
-        let (ast, messages) = recover_messages("<div></div as |a b|>");
-        assert_eq!(outline(&ast), "<div>[]</>");
-        assert_eq!(messages.len(), 1, "{messages:?}");
+    fn block_params_in_an_end_tag_are_left_out_as_attributes() {
+        // Each of `as`, `|a` and `b|` is an attribute, reported and left out
+        // as other attributes on an end tag are.
+        recovers(
+            "<div></div as |a b|>",
+            "<div>[]</>",
+            &["Invalid end tag", "Invalid end tag", "Invalid end tag"],
+        );
+        let (_, messages) = recover_messages("<div></div as |a|>");
         assert!(
-            messages[0].starts_with("Invalid end tag: closing tag must not have block parameters"),
+            messages.iter().all(|message| message
+                .starts_with("Invalid end tag: closing tag must not have attributes")),
             "{messages:?}"
         );
     }

@@ -54,7 +54,6 @@ impl Builder<'_> {
         // as well as they can be.
         let attribute_start = self.current_attr().start;
         let mut state = State::PossibleAs;
-        let mut end_tag_reported = false;
 
         loop {
             let next = tokenizer.peek();
@@ -103,11 +102,10 @@ impl Builder<'_> {
                         State::Done
                     }
                     Some('|') => {
-                        self.reject_end_tag(offset, &mut end_tag_reported)?;
                         let has_params = self
                             .current_start_tag()
                             .is_some_and(|tag| !tag.params.is_empty());
-                        if !has_params && !self.current_tag_is_end_tag() {
+                        if !has_params {
                             self.report(
                                 "Invalid block parameters syntax: empty parameters list, expecting at least one identifier",
                                 self.span_to_next(attribute_start, offset, next),
@@ -137,7 +135,7 @@ impl Builder<'_> {
                         State::Done
                     }
                     Some(c) if c == '|' || is_space(c) => {
-                        self.add_block_param(name, start, offset, &mut end_tag_reported)?;
+                        self.add_block_param(name, start, offset)?;
                         tokenizer.consume();
                         if c == '|' {
                             State::AfterEndPipe
@@ -150,7 +148,7 @@ impl Builder<'_> {
                             "Invalid block parameters syntax: expecting \"|\" but the tag was closed prematurely",
                             self.span_to_next(attribute_start, offset, next),
                         )?;
-                        self.add_block_param(name, start, offset, &mut end_tag_reported)?;
+                        self.add_block_param(name, start, offset)?;
                         State::Done
                     }
                     Some(c) => {
@@ -202,39 +200,15 @@ impl Builder<'_> {
 
     /// Adds a block param that ended at `end`, after checking its name.
     /// When recovering, an invalid name is left out.
-    fn add_block_param(
-        &mut self,
-        name: String,
-        start: SourceOffset,
-        end: SourceOffset,
-        end_tag_reported: &mut bool,
-    ) -> Result {
+    fn add_block_param(&mut self, name: String, start: SourceOffset, end: SourceOffset) -> Result {
         let loc = start.until(&end, self.source);
         if name == "this" || has_invalid_name_character(&name) {
             return self.report(invalid_name_message(&name), loc);
         }
-        self.reject_end_tag(end, end_tag_reported)?;
         if let Some(tag) = self.current_start_tag() {
             tag.params.push(VarHead { name, loc });
         }
         Ok(())
-    }
-
-    /// Upstream fails with a `TypeError` when it reads block params into an
-    /// end tag, such as `</div as |a|>`, which has no params. This fails at
-    /// the same point with an end tag error, from the start of the tag as the
-    /// other end tag errors are. When recovering, it is reported once and the
-    /// params are left out.
-    /// <https://github.com/emberjs/ember.js/pull/21876>
-    fn reject_end_tag(&mut self, offset: SourceOffset, reported: &mut bool) -> Result {
-        if !self.current_tag_is_end_tag() || *reported {
-            return Ok(());
-        }
-        *reported = true;
-        self.report(
-            "Invalid end tag: closing tag must not have block parameters",
-            self.current_tag_start().until(&offset, self.source),
-        )
     }
 
     /// The span from the start of the `as` attribute to just after the next
