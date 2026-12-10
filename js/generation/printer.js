@@ -37,18 +37,19 @@ export function isVoidTag(tag) {
   return voidMap.has(tag.toLowerCase()) && tag[0]?.toLowerCase() === tag[0];
 }
 
-// A path segment that Handlebars reads as an ID without brackets.
-const SIMPLE_SEGMENT = /^[^\s!"#%&'()*+,./;<=>@[\\\]^`{|}~]+$/u;
-// Segments that Handlebars reads as a literal at the end of a path.
+// A Handlebars ID token: any run of characters that are not syntax. Literal
+// keywords and numbers lex as literals, not IDs.
+const ID_SEGMENT = /^[^\s!"#%-,./;->@[-^`{-~]+$/u;
 const LITERAL_SEGMENT = /^(?:true|false|null|undefined|-?\d+)$/u;
 
 // Upstream prints `original`, which has the brackets of literal segments
 // removed, so `{{foo [a b]}}` prints as `{{foo a b}}`. This prints the head
-// and tail, with a segment that cannot be written bare in brackets.
+// and tail as https://github.com/emberjs/ember.js/pull/21794 does, so the
+// text matches upstream once it lands.
 // https://github.com/emberjs/ember.js/issues/21791
-// https://github.com/emberjs/ember.js/pull/21794
 function printPath(path) {
   let { head, tail } = path;
+  // A node that was not made by the builders has no `head`.
   if (!head || !Array.isArray(tail)) {
     return path.original;
   }
@@ -59,51 +60,54 @@ function printPath(path) {
       printed = "this";
       break;
     case "AtHead":
-      printed = `@${printSegment(head.name.slice(1), tail.length === 0)}`;
+      printed = `@${printPathSegment(head.name.slice(1))}`;
       break;
     case "VarHead":
-      printed = printVarHead(head.name, tail.length === 0);
+      printed = printVarHead(head.name);
       break;
     default:
       return path.original;
   }
 
-  tail.forEach((segment, index) => {
-    printed += `.${printSegment(segment, index === tail.length - 1)}`;
-  });
+  for (let segment of tail) {
+    printed += `.${printPathSegment(segment)}`;
+  }
   return printed;
 }
 
-// A head such as `foo/bar` keeps its `/`, which upstream joins the parts with.
-// A head called `else` would start an `{{else}}`.
-function printVarHead(name, isLast) {
+// Glimmer joins a slash path such as `namespace/foo` into one head name.
+// `{{else}}` is the inverse of a block.
+function printVarHead(name) {
   if (name === "else") {
-    return bracket(name);
+    return "[else]";
   }
-  let pieces = name.split("/");
-  return pieces
-    .map((piece, index) =>
-      printSegment(piece, isLast && index === pieces.length - 1),
-    )
-    .join("/");
+
+  for (let piece of name.split("/")) {
+    if (printPathSegment(piece) !== piece) {
+      return printPathSegment(name);
+    }
+  }
+
+  return name;
 }
 
-// A bare `this` is the `this` head, or is dropped or rejected by Handlebars
-// anywhere else, so a segment named `this` needs brackets.
-function printSegment(segment, isLast) {
+// Wraps a path segment in `[...]` when it is not a plain ID, for example
+// `[bar baz]`, `[bar.baz]` or `[0]`. A bare `this` is the `this` head, or is
+// dropped or rejected by Handlebars anywhere else, so it gets brackets too.
+// #21794 checks `this` only in the tail, so `{{@[this].a}}` prints as
+// `{{@this.a}}` (which is `@a`) and `{{foo/[this]}}` as `{{foo/this}}` (an
+// error). The `this` check here is the fix posted on #21794:
+// https://github.com/emberjs/ember.js/pull/21794#issuecomment-7587714112
+function printPathSegment(segment) {
   if (
-    SIMPLE_SEGMENT.test(segment) &&
     segment !== "this" &&
-    !(isLast && LITERAL_SEGMENT.test(segment))
+    ID_SEGMENT.test(segment) &&
+    !LITERAL_SEGMENT.test(segment)
   ) {
     return segment;
   }
-  return bracket(segment);
-}
 
-// Handlebars reads `\\` and `\]` inside brackets as `\` and `]`.
-function bracket(segment) {
-  return `[${segment.replace(/\\(?=[\\\]]|$)|\]/gu, "\\$&")}]`;
+  return `[${segment.replace(/[\\\]]/gu, "\\$&")}]`;
 }
 
 // Upstream prints a raw block, `{{{{wrap}}}}...{{{{/wrap}}}}`, as a normal

@@ -18,7 +18,7 @@ describe("print", function () {
         "{{foo.[a.b]}}",
         "{{foo.[a\\]b]}}",
         "{{foo.[]}}",
-        "{{foo/[a b]}}",
+        "{{[foo/a b]}}",
       ]) {
         expect(reprint(template)).to.equal(template);
       }
@@ -46,8 +46,6 @@ describe("print", function () {
         "{{this.foo}}",
         "{{@foo.bar}}",
         "{{namespace/foo}}",
-        "{{foo.0.bar}}",
-        "{{foo.true.bar}}",
       ]) {
         expect(reprint(template)).to.equal(template);
       }
@@ -61,13 +59,28 @@ describe("print", function () {
         "{{[0]}}",
         "{{foo.[0]}}",
         "{{foo.[-1]}}",
+        "{{foo.[0].bar}}",
+        "{{foo.[true].bar}}",
         "{{foo.[this]}}",
-        "{{[this]/foo}}",
         "{{@[this].a}}",
+        "{{[foo/this]}}",
         "{{[else]}}",
       ]) {
         expect(reprint(template)).to.equal(template);
       }
+    });
+
+    // These follow https://github.com/emberjs/ember.js/pull/21794, so that
+    // the text matches upstream once it lands.
+    it("prints segments with the same text as upstream", function () {
+      expect(reprint("{{foo.0.bar}}")).to.equal("{{foo.[0].bar}}");
+      expect(reprint("{{[true].x}}")).to.equal("{{[true].x}}");
+      expect(reprint("{{foo/[a b]}}")).to.equal("{{[foo/a b]}}");
+      expect(reprint("{{[this]/foo}}")).to.equal("{{[this/foo]}}");
+      expect(reprint("{{foo/[this]}}")).to.equal("{{[foo/this]}}");
+      // Every `\` inside brackets is escaped, which Handlebars reads back as
+      // one `\`.
+      expect(reprint("{{[a\\b]}}")).to.equal("{{[a\\\\b]}}");
     });
 
     it("writes a bracketed `this` as a segment after the `this` head", function () {
