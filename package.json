@@ -48,7 +48,8 @@
     "pkg/node/*",
     "pkg/standalone/*",
     "index.d.ts",
-    "index.d.cts"
+    "index.d.cts",
+    "THIRD-PARTY-NOTICES.md"
   ],
   "publishConfig": {
     "tag": "alpha"
