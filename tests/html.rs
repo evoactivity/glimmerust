@@ -837,12 +837,6 @@ mod details {
     }
 
     #[test]
-    fn the_character_after_a_comment_start_dash_is_dropped() {
-        // Upstream appends only the `-` and loses the `x`.
-        assert_eq!(tokens("<!---x-->"), [comment("-")]);
-    }
-
-    #[test]
     fn a_keyword_followed_by_an_astral_character_fails_like_upstream() {
         let error = tokenize("<!doctype html public😀", TokenizeOptions::default()).unwrap_err();
         assert_eq!(
@@ -875,5 +869,17 @@ mod details {
     #[test]
     fn the_doctype_keyword_is_case_insensitive() {
         assert_eq!(tokens("<!doctype HTML>"), [doctype(None, None)]);
+    }
+}
+
+/// Bugs in `simple-html-tokenizer` that this port fixes, following the HTML
+/// standard. https://github.com/emberjs/simple-html-tokenizer/pull/126
+mod upstream_fixes {
+    use super::*;
+
+    #[test]
+    fn the_character_after_a_comment_start_dash_is_kept() {
+        assert_eq!(tokens("<!---x-->"), [comment("-x")]);
+        assert_eq!(tokens("<!--- x -->"), [comment("- x ")]);
     }
 }
