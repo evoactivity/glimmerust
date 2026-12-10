@@ -37,6 +37,74 @@ export function isVoidTag(tag) {
   return voidMap.has(tag.toLowerCase()) && tag[0]?.toLowerCase() === tag[0];
 }
 
+// A path segment that Handlebars reads as an ID without brackets.
+const SIMPLE_SEGMENT = /^[^\s!"#%&'()*+,./;<=>@[\\\]^`{|}~]+$/u;
+// Segments that Handlebars reads as a literal at the end of a path.
+const LITERAL_SEGMENT = /^(?:true|false|null|undefined|-?\d+)$/u;
+
+// Upstream prints `original`, which has the brackets of literal segments
+// removed, so `{{foo [a b]}}` prints as `{{foo a b}}`. This prints the head
+// and tail, with a segment that cannot be written bare in brackets.
+// UPSTREAM-PR-print-literal-segments
+function printPath(path) {
+  let { head, tail } = path;
+  if (!head || !Array.isArray(tail)) {
+    return path.original;
+  }
+
+  let printed;
+  switch (head.type) {
+    case "ThisHead":
+      printed = "this";
+      break;
+    case "AtHead":
+      printed = `@${printSegment(head.name.slice(1), tail.length === 0)}`;
+      break;
+    case "VarHead":
+      printed = printVarHead(head.name, tail.length === 0);
+      break;
+    default:
+      return path.original;
+  }
+
+  tail.forEach((segment, index) => {
+    printed += `.${printSegment(segment, index === tail.length - 1)}`;
+  });
+  return printed;
+}
+
+// A head such as `foo/bar` keeps its `/`, which upstream joins the parts with.
+// A head called `else` would start an `{{else}}`.
+function printVarHead(name, isLast) {
+  if (name === "else") {
+    return bracket(name);
+  }
+  let pieces = name.split("/");
+  return pieces
+    .map((piece, index) =>
+      printSegment(piece, isLast && index === pieces.length - 1),
+    )
+    .join("/");
+}
+
+// A bare `this` is the `this` head, or is dropped or rejected by Handlebars
+// anywhere else, so a segment named `this` needs brackets.
+function printSegment(segment, isLast) {
+  if (
+    SIMPLE_SEGMENT.test(segment) &&
+    segment !== "this" &&
+    !(isLast && LITERAL_SEGMENT.test(segment))
+  ) {
+    return segment;
+  }
+  return bracket(segment);
+}
+
+// Handlebars reads `\\` and `\]` inside brackets as `\` and `]`.
+function bracket(segment) {
+  return `[${segment.replace(/\\(?=[\\\]]|$)|\]/gu, "\\$&")}]`;
+}
+
 export default class Printer {
   buffer = "";
   options;
@@ -427,7 +495,7 @@ export default class Printer {
       return;
     }
 
-    this.buffer += path.original;
+    this.buffer += printPath(path);
   }
 
   SubExpression(sexp) {
