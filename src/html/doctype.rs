@@ -13,10 +13,14 @@ impl EventedTokenizer {
         Ok(())
     }
 
+    // Upstream stays in `doctype` until a space, so `<!DOCTYPE>` swallows the
+    // rest of the input and `<!DOCTYPEhtml>` loses its name.
+    // https://github.com/emberjs/simple-html-tokenizer/pull/132
     pub(super) fn doctype(&mut self) {
-        if is_space(self.consume_char()) {
-            self.transition_to(State::BeforeDoctypeName);
+        if self.peek().is_some_and(is_space) {
+            self.consume();
         }
+        self.transition_to(State::BeforeDoctypeName);
     }
 
     pub(super) fn before_doctype_name<D: TokenizerDelegate>(
@@ -24,7 +28,9 @@ impl EventedTokenizer {
         delegate: &mut D,
     ) -> Result<D::Error> {
         let c = self.consume_char();
-        if !is_space(c) {
+        if c == '>' {
+            self.end_doctype(delegate)?;
+        } else if !is_space(c) {
             self.transition_to(State::DoctypeName);
             delegate.append_to_doctype_name(self, &lower_case_code_unit(c))?;
         }

@@ -1072,4 +1072,31 @@ mod upstream_fixes {
             ]
         );
     }
+
+    #[test]
+    fn a_doctype_with_no_name_ends_at_its_greater_than_sign() {
+        let unnamed_doctype = Token::new(TokenKind::Doctype {
+            name: String::new(),
+            public_identifier: None,
+            system_identifier: None,
+        });
+        assert_eq!(
+            tokens("<!DOCTYPE><p>hello world</p>"),
+            [
+                unnamed_doctype.clone(),
+                start_tag("p"),
+                chars("hello world"),
+                end_tag("p")
+            ]
+        );
+        assert_eq!(tokens("<!DOCTYPE ><p>"), [unnamed_doctype, start_tag("p")]);
+    }
+
+    #[test]
+    fn a_doctype_with_no_space_before_its_name_keeps_the_name() {
+        assert_eq!(
+            tokens("<!DOCTYPEhtml><p>"),
+            [doctype(None, None), start_tag("p")]
+        );
+    }
 }
