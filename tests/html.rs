@@ -789,23 +789,6 @@ mod details {
     }
 
     #[test]
-    fn names_inherited_by_javascript_objects_decode() {
-        assert_eq!(
-            tokens("a&constructor;b"),
-            [chars("afunction Object() { [native code] }b")]
-        );
-    }
-
-    #[test]
-    fn an_empty_entity_table_still_has_inherited_names() {
-        let mut tokenizer = Tokenizer::new(EntityParser::NumericOnly, TokenizeOptions::default());
-        assert_eq!(
-            tokenizer.tokenize("&amp;&toString;").unwrap(),
-            [chars("&amp;function toString() { [native code] }")]
-        );
-    }
-
-    #[test]
     fn input_consumed_past_the_end_is_skipped_in_the_next_part() {
         // `PUBLIC` consumes one more character than the first part has, so
         // the space at the start of the second part is skipped, and `x` is
@@ -881,5 +864,46 @@ mod upstream_fixes {
     fn the_character_after_a_comment_start_dash_is_kept() {
         assert_eq!(tokens("<!---x-->"), [comment("-x")]);
         assert_eq!(tokens("<!--- x -->"), [comment("- x ")]);
+    }
+
+    /// The names that a JavaScript object inherits from `Object.prototype`.
+    const OBJECT_PROTOTYPE_NAMES: [&str; 7] = [
+        "constructor",
+        "hasOwnProperty",
+        "isPrototypeOf",
+        "propertyIsEnumerable",
+        "toLocaleString",
+        "toString",
+        "valueOf",
+    ];
+
+    #[test]
+    fn object_prototype_names_are_not_character_references() {
+        for name in OBJECT_PROTOTYPE_NAMES {
+            let reference = format!("&{name};");
+            assert_eq!(
+                tokens(&format!("a{reference}b")),
+                [chars(&format!("a{reference}b"))],
+                "in text: {name}"
+            );
+            assert_eq!(
+                tokens(&format!("<div title=\"{reference}\">")),
+                [start_tag_with("div", &[("title", &reference, true)], false)],
+                "in attribute: {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_numeric_only_parser_decodes_no_names() {
+        let mut tokenizer = Tokenizer::new(EntityParser::NumericOnly, TokenizeOptions::default());
+        for name in OBJECT_PROTOTYPE_NAMES {
+            let input = format!("&amp;&{name};&#60;");
+            assert_eq!(
+                tokenizer.tokenize(&input).unwrap(),
+                [chars(&format!("&amp;&{name};<"))],
+                "{name}"
+            );
+        }
     }
 }

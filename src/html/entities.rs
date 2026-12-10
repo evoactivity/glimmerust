@@ -49,31 +49,6 @@ const C1_REPLACEMENTS: &[(u32, u32)] = &[
     (159, 376),
 ];
 
-/// Names that upstream finds on `Object.prototype` when it looks a name up
-/// in its table, which is a plain JavaScript object, even an empty one. It
-/// decodes them to the text of the function.
-const INHERITED_NAMES: &[(&str, &str)] = &[
-    ("constructor", "function Object() { [native code] }"),
-    (
-        "hasOwnProperty",
-        "function hasOwnProperty() { [native code] }",
-    ),
-    (
-        "isPrototypeOf",
-        "function isPrototypeOf() { [native code] }",
-    ),
-    (
-        "propertyIsEnumerable",
-        "function propertyIsEnumerable() { [native code] }",
-    ),
-    (
-        "toLocaleString",
-        "function toLocaleString() { [native code] }",
-    ),
-    ("toString", "function toString() { [native code] }"),
-    ("valueOf", "function valueOf() { [native code] }"),
-];
-
 impl EntityParser {
     /// Decodes the text between `&` and `;`, such as `amp`, `#60` or `#x3c`.
     pub fn parse(self, entity: &str) -> Option<String> {
@@ -96,17 +71,14 @@ impl EntityParser {
             EntityParser::Html5 => NAMED_ENTITIES,
             _ => &[],
         };
-        let found = named
+        // Upstream's table is a plain JavaScript object, so it also finds
+        // names on `Object.prototype`, such as `constructor`, and decodes them
+        // to the source of the function.
+        // https://github.com/emberjs/simple-html-tokenizer/pull/126
+        named
             .binary_search_by(|(name, _)| (*name).cmp(entity))
             .ok()
-            .map(|index| named[index].1)
-            .or_else(|| {
-                INHERITED_NAMES
-                    .iter()
-                    .find(|(name, _)| *name == entity)
-                    .map(|(_, text)| *text)
-            });
-        found.map(str::to_owned)
+            .map(|index| named[index].1.to_owned())
     }
 }
 
