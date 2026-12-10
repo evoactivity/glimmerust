@@ -634,6 +634,25 @@ mod details {
     }
 
     #[test]
+    fn bracketed_block_params_in_a_block_fail() {
+        // Upstream fails with a TypeError on one bracketed name, and keeps
+        // the names as written when there are more.
+        assert_eq!(
+            error_message("{{#each list as |[x]|}}{{/each}}", None),
+            "Invalid block parameters syntax: invalid identifier name `[x]`: \n\n|\n|  [x]\n|\n\n(error occurred in 'an unknown module' @ line 1 : column 17)"
+        );
+        assert_eq!(
+            error_message("{{#each list as |y [x]|}}{{/each}}", None),
+            "Invalid block parameters syntax: invalid identifier name `[x]`: \n\n|\n|  [x]\n|\n\n(error occurred in 'an unknown module' @ line 1 : column 19)"
+        );
+        // The same error as the angle bracket form.
+        assert_eq!(
+            error_message("<Foo as |[x]|></Foo>", None),
+            "Invalid block parameters syntax: invalid identifier name `[x]`: \n\n|\n|  [x]\n|\n\n(error occurred in 'an unknown module' @ line 1 : column 9)"
+        );
+    }
+
+    #[test]
     fn mustaches_in_html_comments_are_comment_text() {
         let ast = parse("<!-- -{{x}} --{{y}} -->");
         assert_eq!(outline(&ast), "<!-- -{{x}} --{{y}} -->");
@@ -916,6 +935,24 @@ mod recovery {
             "<Foo as |a|>[]</>",
             &["Invalid block parameters syntax"],
         );
+    }
+
+    #[test]
+    fn bracketed_block_params_in_a_block_are_left_out() {
+        recovers(
+            "{{#each list as |[x] y|}}{{y}}{{/each}}",
+            "{{#each list as |y|}}[{{y}}]{{/}}",
+            &["Invalid block parameters syntax"],
+        );
+        recovers(
+            "{{#each list as |[x]|}}a{{/each}}",
+            r#"{{#each list}}["a"]{{/}}"#,
+            &["Invalid block parameters syntax"],
+        );
+        let template = "{{#each list as |[x] y|}}{{y}}{{/each}}";
+        let (ast, _) = recover(template);
+        let params = &first_block(&ast).program.params;
+        assert_eq!(located(template, &params[0].loc), "\"y\" 1:21-1:22");
     }
 
     #[test]

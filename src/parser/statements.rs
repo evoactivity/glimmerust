@@ -8,6 +8,7 @@ use crate::handlebars as hbs;
 use crate::html::{EventedTokenizer, State as TokenizerState};
 use crate::source::{Location, SourceSpan, Span, UNKNOWN_POSITION};
 
+use super::block_params::{has_invalid_name_character, invalid_name_message};
 use super::builder::{Builder, Parent, Result};
 
 pub(super) struct Parser<'s> {
@@ -202,7 +203,8 @@ impl<'s> Parser<'s> {
                     (None, None) => loc.end(),
                 };
                 span = span.with_end(end, source);
-                block_params = find_block_params(&span, names, source);
+                let found = find_block_params(&span, names, source);
+                block_params = self.keep_valid_block_params(found, &span)?;
                 span
             }
             _ => loc.clone(),
@@ -242,6 +244,33 @@ impl<'s> Parser<'s> {
         };
         self.builder.append_child(Statement::Block(node));
         Ok(())
+    }
+
+    /// Rejects a bracketed name such as `[x]` in `as |[x]|`, with the error
+    /// the angle bracket form gives, at the name or else at `params_span`.
+    /// Upstream crashes with a `TypeError` on one such name and keeps them
+    /// as written when there are more. When recovering, the name is left
+    /// out, as it is from an element.
+    /// UPSTREAM-PR-bracket-block-params
+    fn keep_valid_block_params(
+        &mut self,
+        params: Vec<VarHead>,
+        params_span: &SourceSpan,
+    ) -> Result<Vec<VarHead>> {
+        let mut kept = Vec::with_capacity(params.len());
+        for param in params {
+            if has_invalid_name_character(&param.name) {
+                let loc = if param.loc.is_invisible() {
+                    params_span.clone()
+                } else {
+                    param.loc
+                };
+                self.report(invalid_name_message(&param.name), loc)?;
+            } else {
+                kept.push(param);
+            }
+        }
+        Ok(kept)
     }
 
     fn program(

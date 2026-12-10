@@ -13,6 +13,14 @@ use super::builder::{Builder, PendingError, Result};
 /// rules for an identifier.
 const INVALID_NAME_CHARACTERS: &str = "!\"#%&'()*+./;<=>@[\\]^`{|}~";
 
+pub(super) fn has_invalid_name_character(name: &str) -> bool {
+    name.contains(|c| INVALID_NAME_CHARACTERS.contains(c))
+}
+
+pub(super) fn invalid_name_message(name: &str) -> String {
+    format!("Invalid block parameters syntax: invalid identifier name `{name}`")
+}
+
 /// HTML whitespace.
 fn is_space(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\x0C' | ' ')
@@ -202,11 +210,8 @@ impl Builder<'_> {
         end_tag_reported: &mut bool,
     ) -> Result {
         let loc = start.until(&end, self.source);
-        if name == "this" || name.contains(|c| INVALID_NAME_CHARACTERS.contains(c)) {
-            return self.report(
-                format!("Invalid block parameters syntax: invalid identifier name `{name}`"),
-                loc,
-            );
+        if name == "this" || has_invalid_name_character(&name) {
+            return self.report(invalid_name_message(&name), loc);
         }
         self.reject_end_tag(end, end_tag_reported)?;
         if let Some(tag) = self.current_start_tag() {
