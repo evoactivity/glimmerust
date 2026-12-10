@@ -105,6 +105,19 @@ function bracket(segment) {
   return `[${segment.replace(/\\(?=[\\\]]|$)|\]/gu, "\\$&")}]`;
 }
 
+// Upstream prints a raw block, `{{{{wrap}}}}...{{{{/wrap}}}}`, as a normal
+// block, so the mustaches in its body are no longer text when it is parsed
+// again. Raw blocks are the only blocks whose strip flags are empty objects.
+// UPSTREAM-PR-print-raw-blocks
+function isRawBlock(block) {
+  let strip = block.openStrip;
+  return (
+    typeof strip === "object" &&
+    strip !== null &&
+    Object.keys(strip).length === 0
+  );
+}
+
 export default class Printer {
   buffer = "";
   options;
@@ -403,6 +416,11 @@ export default class Printer {
       return;
     }
 
+    if (isRawBlock(block)) {
+      this.RawBlockStatement(block);
+      return;
+    }
+
     if (block.chained) {
       this.buffer += block.inverseStrip.open ? "{{~" : "{{";
       this.buffer += "else ";
@@ -440,6 +458,20 @@ export default class Printer {
       this.Expression(block.path);
       this.buffer += block.closeStrip.close ? "~}}" : "}}";
     }
+  }
+
+  // A raw block has no block params, `{{else}}` or whitespace control. The
+  // mustaches in its body are text, which prints as it was written.
+  RawBlockStatement(block) {
+    this.buffer += "{{{{";
+    this.Expression(block.path);
+    this.Params(block.params);
+    this.Hash(block.hash);
+    this.buffer += "}}}}";
+    this.Block(block.program);
+    this.buffer += "{{{{/";
+    this.Expression(block.path);
+    this.buffer += "}}}}";
   }
 
   BlockParams(blockParams) {

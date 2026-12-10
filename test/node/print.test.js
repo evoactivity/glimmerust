@@ -81,4 +81,43 @@ describe("print", function () {
       expect(print(b.mustache(path))).to.equal("{{foo.[bar baz]}}");
     });
   });
+
+  describe("raw blocks", function () {
+    it("prints a raw block as a raw block", function () {
+      for (const template of [
+        "{{{{wrap}}}}hi{{{{/wrap}}}}",
+        "{{{{wrap}}}}{{{{/wrap}}}}",
+        "{{{{wrap}}}}hi {{this.x}}{{{{/wrap}}}}",
+        "{{{{wrap k=2}}}}x{{{{/wrap}}}}",
+        '{{{{wrap a "b" k=(c d)}}}}x{{{{/wrap}}}}',
+        "{{{{wrap}}}}<b>{{x}}</b>{{{{/wrap}}}}",
+        '{{{{wrap}}}}<b class="{{x}}">y</b>{{{{/wrap}}}}',
+        "<div>{{{{wrap}}}}{{x}}{{{{/wrap}}}}</div>",
+        "{{{{wrap}}}}a {{{{raw}}}}{{x}}{{{{/raw}}}} b{{{{/wrap}}}}",
+      ]) {
+        expect(reprint(template)).to.equal(template);
+      }
+    });
+
+    it("keeps the mustaches in the body as text", function () {
+      const printed = reprint("{{{{wrap}}}}hi {{this.x}}{{{{/wrap}}}}");
+      const [block] = preprocess(printed).body;
+      expect(block.openStrip).to.deep.equal({});
+      expect(block.program.body.map((node) => node.type)).to.deep.equal([
+        "TextNode",
+      ]);
+      expect(block.program.body[0].chars).to.equal("hi {{this.x}}");
+    });
+
+    it("prints the body as written in codemod mode", function () {
+      const template = '{{{{wrap}}}}{{&z}} {{x "&lt;"}}{{{{/wrap}}}}';
+      const ast = preprocess(template, { mode: "codemod" });
+      expect(print(ast, { entityEncoding: "raw" })).to.equal(template);
+    });
+
+    it("prints a block made with the builders as a normal block", function () {
+      const block = b.block(b.path("wrap"), [], null, b.blockItself());
+      expect(print(block)).to.equal("{{#wrap}}{{/wrap}}");
+    });
+  });
 });
