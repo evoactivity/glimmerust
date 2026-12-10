@@ -49,6 +49,7 @@
     "pkg/standalone/*",
     "index.d.ts",
     "index.d.cts",
+    "CHANGELOG.md",
     "THIRD-PARTY-NOTICES.md"
   ],
   "publishConfig": {
