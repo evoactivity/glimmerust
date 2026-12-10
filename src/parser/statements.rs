@@ -251,7 +251,10 @@ impl<'s> Parser<'s> {
     /// Upstream crashes with a `TypeError` on one such name and keeps them
     /// as written when there are more. When recovering, the name is left
     /// out, as it is from an element.
-    /// UPSTREAM-PR-bracket-block-params
+    /// <https://github.com/emberjs/ember.js/pull/21877>
+    /// The crash comes from the Handlebars grammar, which passes the list of
+    /// names to `id()`.
+    /// <https://github.com/handlebars-lang/handlebars-parser/issues/41>
     fn keep_valid_block_params(
         &mut self,
         params: Vec<VarHead>,

@@ -45,7 +45,8 @@ const LITERAL_SEGMENT = /^(?:true|false|null|undefined|-?\d+)$/u;
 // Upstream prints `original`, which has the brackets of literal segments
 // removed, so `{{foo [a b]}}` prints as `{{foo a b}}`. This prints the head
 // and tail, with a segment that cannot be written bare in brackets.
-// UPSTREAM-PR-print-literal-segments
+// https://github.com/emberjs/ember.js/issues/21791
+// https://github.com/emberjs/ember.js/pull/21794
 function printPath(path) {
   let { head, tail } = path;
   if (!head || !Array.isArray(tail)) {
@@ -108,7 +109,7 @@ function bracket(segment) {
 // Upstream prints a raw block, `{{{{wrap}}}}...{{{{/wrap}}}}`, as a normal
 // block, so the mustaches in its body are no longer text when it is parsed
 // again. Raw blocks are the only blocks whose strip flags are empty objects.
-// UPSTREAM-PR-print-raw-blocks
+// https://github.com/emberjs/ember.js/pull/21879
 function isRawBlock(block) {
   let strip = block.openStrip;
   return (

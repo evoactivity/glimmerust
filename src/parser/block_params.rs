@@ -225,7 +225,7 @@ impl Builder<'_> {
     /// the same point with an end tag error, from the start of the tag as the
     /// other end tag errors are. When recovering, it is reported once and the
     /// params are left out.
-    /// UPSTREAM-PR-end-tag-block-params
+    /// <https://github.com/emberjs/ember.js/pull/21876>
     fn reject_end_tag(&mut self, offset: SourceOffset, reported: &mut bool) -> Result {
         if !self.current_tag_is_end_tag() || *reported {
             return Ok(());
